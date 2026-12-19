@@ -1,9 +1,12 @@
 //! Проигрыватель сценария на Bevy.
 //!
-//! `cargo run -p scene_app --release -- assets/scenarios/first.ron`
+//! `cargo run --release -- assets/scenarios/first.ron`
 //! Пробел — пауза, R — заново.
 
 mod actions;
+mod frame;
+mod gif;
+mod record;
 mod player;
 mod scene;
 mod shots;
@@ -53,35 +56,56 @@ fn main() {
         eprintln!("нет моделей в assets/models (рисую заглушки): {}", missing_models.join(", "));
     }
 
-    // Размер окна. В режиме кадров (SCENE_SHOTS) окно ровно в размер
-    // кадра из сценария, иначе — уменьшенный предпросмотр того же кадра.
+    // Размер окна. При записи (кадры, GIF, видео, обложка) окно ровно в
+    // размер выходного кадра. В предпросмотре окно растягивается, а кадр
+    // масштабируется с сохранением пропорций (см. frame.rs).
     let (frame_w, frame_h) = scenario.format.resolution();
     let shots = shots::Shots::from_env();
-    let scale = if shots.is_some() {
-        1.0
+    let recorder = record::Recorder::from_env(&scenario);
+    let recording = shots.is_some() || recorder.is_some();
+    let resolution = if recording {
+        let scale = recorder
+            .as_ref()
+            .and_then(|r| r.window_width())
+            .map(|w| w as f32 / frame_w as f32)
+            .unwrap_or(1.0);
+        let w = (frame_w as f32 * scale).round() as u32;
+        let h = (frame_h as f32 * scale).round() as u32;
+        bevy::window::WindowResolution::new(w, h).with_scale_factor_override(1.0)
     } else {
-        std::env::var("SCENE_PREVIEW_SCALE")
+        // По умолчанию вертикальное окно размером с телефон (как iPhone
+        // Mirroring), горизонтальное — 1280x720. SCENE_WINDOW=ШxВ — свой размер
+        // в логических точках. Если окно выше экрана, при старте оно уменьшится.
+        let (w, h) = std::env::var("SCENE_WINDOW")
             .ok()
-            .and_then(|s| s.parse().ok())
-            .unwrap_or_else(|| (960.0 / frame_h as f32).min(1280.0 / frame_w as f32).min(1.0))
+            .and_then(|s| {
+                let (w, h) = s.split_once('x')?;
+                Some((w.trim().parse().ok()?, h.trim().parse().ok()?))
+            })
+            .unwrap_or(if frame_h > frame_w {
+                (900.0 * frame_w as f32 / frame_h as f32, 900.0)
+            } else {
+                (1280.0, 1280.0 * frame_h as f32 / frame_w as f32)
+            });
+        let mut r = bevy::window::WindowResolution::default();
+        r.set(w, h);
+        r
     };
-    let win_w = (frame_w as f32 * scale).round() as u32;
-    let win_h = (frame_h as f32 * scale).round() as u32;
-    // Интерфейс рассчитан на кадр с короткой стороной 720 px.
-    let ui_scale = win_w.min(win_h) as f32 / 720.0;
 
     let mut app = App::new();
     if let Some(shots) = shots {
         app.insert_resource(shots);
+    }
+    if let Some(rec) = recorder {
+        app.insert_resource(rec);
     }
     app.add_plugins(
             DefaultPlugins
                 .set(WindowPlugin {
                     primary_window: Some(Window {
                         title: format!("Сцена: {}", scenario.title),
-                        resolution: bevy::window::WindowResolution::new(win_w, win_h)
-                            .with_scale_factor_override(1.0),
-                        resizable: false,
+                        resolution,
+                        resizable: !recording,
                         ..default()
                     }),
                     ..default()
@@ -91,17 +115,15 @@ fn main() {
                     ..default()
                 }),
         )
-        .insert_resource(ClearColor(Color::srgb(
-            scene_def.background.0,
-            scene_def.background.1,
-            scene_def.background.2,
-        )))
+        // Поля вокруг кадра чёрные; фон сцены рисует камера кадра.
+        .insert_resource(ClearColor(Color::BLACK))
+        .insert_resource(frame::FrameAspect { width: frame_w, height: frame_h, preview: !recording })
         .insert_resource(GlobalAmbientLight {
             color: Color::WHITE,
             brightness: scene_def.ambient,
             ..default()
         })
-        .insert_resource(UiScale(ui_scale))
+        .insert_resource(UiScale(1.0))
         .insert_resource(scene::Layout::new(
             scenario.format.is_vertical(),
             scene_def
@@ -116,6 +138,7 @@ fn main() {
             def: scene_def,
         })
         .add_plugins(player::ScenarioPlugin { scenario })
-        .add_systems(PostUpdate, shots::take_shots)
+        .add_systems(PostUpdate, (shots::take_shots, record::record))
+        .add_systems(First, (frame::fit_to_monitor, frame::letterbox))
         .run();
 }

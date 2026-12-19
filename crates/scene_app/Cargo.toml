@@ -6,6 +6,10 @@ description = "Проигрыватель сценария на Bevy"
 
 [dependencies]
 scene_core = { path = "../scene_core" }
+# Кадры (та же версия image, что внутри Bevy) и кодирование GIF.
+image = { version = "0.25", default-features = false }
+gif = "0.14"
+color_quant = "1.1"
 # Без звука, геймпадов и wayland: меньше системных зависимостей.
 # Для полного набора можно поставить просто bevy = "0.20".
 bevy = { version = "0.20.1", default-features = false, features = [

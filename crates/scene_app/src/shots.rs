@@ -1,6 +1,6 @@
 //! Кадры в PNG без участия человека — заготовка под запись видео.
 //!
-//! `SCENE_SHOTS=2,6,10.5 SCENE_SHOTS_DIR=shots cargo run -p scene_app --release`
+//! `SCENE_SHOTS=2,6,10.5 SCENE_SHOTS_DIR=shots cargo run --release`
 //! сохранит кадры на 2, 6 и 10.5 секунде и закроет окно.
 
 use bevy::prelude::*;

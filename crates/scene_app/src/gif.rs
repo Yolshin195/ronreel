@@ -1,0 +1,76 @@
+//! Кодирование кадров в GIF (общая палитра + прозрачные неизменившиеся пиксели).
+
+use image::RgbaImage;
+
+/// Кодирует кадры в зацикленный GIF. Возвращает число кадров.
+///
+/// Одна общая палитра на весь ролик (255 цветов), а пиксели, не
+/// изменившиеся с прошлого кадра, пишутся прозрачными — так файл
+/// получается в разы меньше, чем при палитре на каждый кадр.
+pub fn write_gif(
+    path: &std::path::Path,
+    fps: u32,
+    frames: impl IntoIterator<Item = RgbaImage>,
+) -> Result<usize, String> {
+    let frames: Vec<RgbaImage> = frames.into_iter().collect();
+    let Some(first) = frames.first() else { return Err("нет кадров".into()) };
+    let (w, h) = first.dimensions();
+    if frames.iter().any(|f| f.dimensions() != (w, h)) {
+        return Err("кадры разного размера".into());
+    }
+    if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+
+    // Палитра по выборке кадров.
+    let step = (frames.len() / 12).max(1);
+    let mut sample = Vec::new();
+    for f in frames.iter().step_by(step) {
+        sample.extend_from_slice(f.as_raw());
+    }
+    let nq = color_quant::NeuQuant::new(10, 255, &sample);
+    let mut palette = nq.color_map_rgb();
+    palette.extend_from_slice(&[0, 0, 0]); // индекс 255 — прозрачный
+    const TRANSPARENT: u8 = 255;
+
+    let file = std::fs::File::create(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut enc = gif::Encoder::new(std::io::BufWriter::new(file), w as u16, h as u16, &palette)
+        .map_err(|e| e.to_string())?;
+    enc.set_repeat(gif::Repeat::Infinite).map_err(|e| e.to_string())?;
+    let delay = (100.0 / fps as f32).round() as u16; // в сотых долях секунды
+
+    let mut prev: Option<Vec<u8>> = None;
+    for img in &frames {
+        let indices: Vec<u8> = img.pixels().map(|p| nq.index_of(&p.0) as u8).collect();
+        let buffer = match &prev {
+            Some(prev) => indices
+                .iter()
+                .zip(prev)
+                .map(|(&now, &was)| if now == was { TRANSPARENT } else { now })
+                .collect(),
+            None => indices.clone(),
+        };
+        let mut frame = gif::Frame::from_indexed_pixels(w as u16, h as u16, buffer, Some(TRANSPARENT));
+        frame.delay = delay;
+        frame.dispose = gif::DisposalMethod::Keep;
+        enc.write_frame(&frame).map_err(|e| e.to_string())?;
+        prev = Some(indices);
+    }
+    Ok(frames.len())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn writes_a_looping_gif() {
+        let path = std::env::temp_dir().join(format!("scene_app_gif_test_{}.gif", std::process::id()));
+        let frames = (0..3).map(|i| RgbaImage::from_pixel(8, 8, image::Rgba([i * 80, 0, 0, 255])));
+        assert_eq!(write_gif(&path, 10, frames).unwrap(), 3);
+        let bytes = std::fs::read(&path).unwrap();
+        assert!(bytes.starts_with(b"GIF89a"));
+        assert!(bytes.windows(11).any(|w| w == b"NETSCAPE2.0")); // зацикливание
+        std::fs::remove_file(&path).ok();
+    }
+}

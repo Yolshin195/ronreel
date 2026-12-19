@@ -1,0 +1,112 @@
+//! Кадр ролика внутри окна: окно можно растягивать, а 3D-вид и интерфейс
+//! масштабируются, сохраняя пропорции видео (по бокам или сверху — чёрные
+//! поля). Так окно, растянутое до размера телефона, показывает ровно то,
+//! что увидит телефон. При записи окно ровно в размер кадра.
+
+use bevy::camera::Viewport;
+use bevy::prelude::*;
+use bevy::window::{Monitor, PrimaryWindow};
+
+use crate::scene::CameraRig;
+
+#[derive(Resource, Clone, Copy)]
+pub struct FrameAspect {
+    pub width: u32,
+    pub height: u32,
+    /// Окно предпросмотра (не запись): подгоняем под экран при старте.
+    pub preview: bool,
+}
+
+/// Прямоугольник кадра с пропорциями `frame` внутри окна `window` (по центру).
+pub fn fit_rect(window: UVec2, frame: UVec2) -> (UVec2, UVec2) {
+    if window.x == 0 || window.y == 0 {
+        return (UVec2::ZERO, UVec2::ONE);
+    }
+    let aspect = frame.x as f32 / frame.y as f32;
+    let (w, h) = if window.x as f32 / window.y as f32 > aspect {
+        ((window.y as f32 * aspect).round() as u32, window.y)
+    } else {
+        (window.x, (window.x as f32 / aspect).round() as u32)
+    };
+    let size = UVec2::new(w.max(1), h.max(1));
+    ((window - size) / 2, size)
+}
+
+/// Каждый кадр: viewport камеры по пропорциям видео и масштаб интерфейса.
+pub fn letterbox(
+    aspect: Res<FrameAspect>,
+    windows: Query<&Window, With<PrimaryWindow>>,
+    mut cameras: Query<&mut Camera, With<CameraRig>>,
+    mut ui_scale: ResMut<UiScale>,
+) {
+    let Ok(window) = windows.single() else { return };
+    let win = UVec2::new(window.physical_width(), window.physical_height());
+    let (pos, size) = fit_rect(win, UVec2::new(aspect.width, aspect.height));
+    for mut cam in &mut cameras {
+        let changed = cam
+            .viewport
+            .as_ref()
+            .is_none_or(|v| v.physical_position != pos || v.physical_size != size);
+        if changed {
+            cam.viewport = Some(Viewport { physical_position: pos, physical_size: size, ..default() });
+        }
+    }
+    // Интерфейс рассчитан на кадр с короткой стороной 720 логических px.
+    let short = size.x.min(size.y) as f32 / window.scale_factor();
+    let scale = short / 720.0;
+    if (ui_scale.0 - scale).abs() > 1e-3 {
+        ui_scale.0 = scale;
+    }
+}
+
+/// При старте: если окно предпросмотра выше экрана, уменьшаем до 90% высоты.
+pub fn fit_to_monitor(
+    aspect: Res<FrameAspect>,
+    monitors: Query<&Monitor>,
+    mut windows: Query<&mut Window, With<PrimaryWindow>>,
+    mut done: Local<bool>,
+) {
+    if *done || !aspect.preview {
+        return;
+    }
+    let Some(screen_h) = monitors
+        .iter()
+        .map(|m| m.physical_height as f32 / m.scale_factor as f32)
+        .reduce(f32::min)
+    else {
+        return; // мониторы ещё не известны
+    };
+    *done = true;
+    let Ok(mut window) = windows.single_mut() else { return };
+    let max_h = screen_h * 0.9;
+    if window.resolution.height() > max_h {
+        let k = max_h / window.resolution.height();
+        let (w, h) = (window.resolution.width() * k, max_h);
+        window.resolution.set(w, h);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn vertical_frame_in_wide_window_is_pillarboxed() {
+        let (pos, size) = fit_rect(UVec2::new(1000, 900), UVec2::new(1080, 1920));
+        assert_eq!(size, UVec2::new(506, 900));
+        assert_eq!(pos, UVec2::new(247, 0));
+    }
+
+    #[test]
+    fn vertical_frame_in_tall_window_is_letterboxed() {
+        let (pos, size) = fit_rect(UVec2::new(400, 1000), UVec2::new(1080, 1920));
+        assert_eq!(size, UVec2::new(400, 711));
+        assert_eq!(pos, UVec2::new(0, 144));
+    }
+
+    #[test]
+    fn exact_size_fills_window() {
+        let (pos, size) = fit_rect(UVec2::new(1080, 1920), UVec2::new(1080, 1920));
+        assert_eq!((pos, size), (UVec2::ZERO, UVec2::new(1080, 1920)));
+    }
+}

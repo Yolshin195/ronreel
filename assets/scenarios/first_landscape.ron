@@ -4,6 +4,8 @@ Scenario(
     title: "Привет, начнём новую идею?",
     format: Landscape,
     scene: "office",                 // декорация из assets/scenes/office.ron
+    // Обложка для Reels/Shorts: кадр на 10.6 с и надпись сверху.
+    cover: (at: 10.6, title: "Начнём новую идею?"),
     actors: ["aleksey", "cube"],
     steps: [
         (at: 0.5, actor: "aleksey", action: Say(text: "Привет!", duration: 1.5)),

@@ -237,9 +237,17 @@ pub fn setup(
     // Камера.
     let cam = def.camera.get(format);
     let (target, dir, distance) = (v3(cam.target), v3(cam.direction).normalize(), cam.distance);
+    // Камера, которая только заливает поля вокруг кадра чёрным.
+    commands.spawn((Camera2d, Camera { order: -1, ..default() }));
+    let bg = def.background;
     let camera = commands
         .spawn((
             Camera3d::default(),
+            Camera {
+                clear_color: ClearColorConfig::Custom(srgb(bg)),
+                ..default()
+            },
+            IsDefaultUiCamera,
             Transform::from_translation(target + dir * distance).looking_at(target, Vec3::Y),
             CameraRig { target, dir, distance, initial_distance: distance, initial_target: target },
         ))

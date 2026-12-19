@@ -13,8 +13,20 @@ pub struct Scenario {
     /// Декорация из `assets/scenes/<scene>.ron`.
     #[serde(default = "default_scene")]
     pub scene: String,
+    /// Обложка (превью) ролика. Без поля — кадр на 60% длины с названием ролика.
+    #[serde(default)]
+    pub cover: Option<Cover>,
     pub actors: Vec<String>,
     pub steps: Vec<Step>,
+}
+
+/// Обложка: кадр в момент `at` и крупная надпись поверх.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Cover {
+    pub at: f32,
+    /// Надпись. Без поля — название ролика, `""` — без надписи.
+    #[serde(default)]
+    pub title: Option<String>,
 }
 
 fn default_scene() -> String {
@@ -165,6 +177,14 @@ impl Scenario {
                 message: format!("scene «{}»: нужно имя файла без пути", self.scene),
             });
         }
+        if let Some(c) = &self.cover {
+            if !(c.at >= 0.0 && c.at <= self.length()) {
+                errors.push(ValidationError {
+                    step: 0,
+                    message: format!("cover.at = {} должен быть в пределах ролика 0..{}", c.at, self.length()),
+                });
+            }
+        }
         for (i, step) in self.steps.iter().enumerate() {
             let known = self.actors.iter().any(|a| a == &step.actor)
                 || RESERVED_ACTORS.contains(&step.actor.as_str());
@@ -192,6 +212,23 @@ impl Scenario {
         errors
     }
 
+    /// Момент кадра для обложки.
+    pub fn cover_time(&self) -> f32 {
+        match &self.cover {
+            Some(c) => c.at,
+            None => self.length() * 0.6,
+        }
+    }
+
+    /// Надпись на обложке (`None` — без надписи).
+    pub fn cover_title(&self) -> Option<&str> {
+        let t = match &self.cover {
+            Some(Cover { title: Some(t), .. }) => t.as_str(),
+            _ => self.title.as_str(),
+        };
+        (!t.is_empty()).then_some(t)
+    }
+
     /// Длина ролика: конец самого позднего шага.
     pub fn length(&self) -> f32 {
         self.steps.iter().map(Step::end).fold(0.0, f32::max)
@@ -211,6 +248,28 @@ mod tests {
         assert!(s.steps.len() >= 7);
         assert!(s.validate().is_empty(), "{:?}", s.validate());
         assert!(matches!(s.steps[0].action, Action::Say { .. }));
+    }
+
+    #[test]
+    fn cover_defaults_and_overrides() {
+        let base = |cover: &str| {
+            Scenario::from_ron(&format!(
+                r#"Scenario(title: "Ролик", {cover} actors: ["a"], steps: [
+                    (at: 0.0, actor: "a", action: MoveTo(x: 0.0, y: 0.0, z: 0.0, duration: 10.0)),
+                ])"#
+            ))
+            .unwrap()
+        };
+        let d = base("");
+        assert_eq!(d.cover_time(), 6.0);
+        assert_eq!(d.cover_title(), Some("Ролик"));
+        let c = base(r#"cover: (at: 2.5, title: "Смотри!"),"#);
+        assert_eq!(c.cover_time(), 2.5);
+        assert_eq!(c.cover_title(), Some("Смотри!"));
+        assert_eq!(base(r#"cover: (at: 1.0),"#).cover_title(), Some("Ролик"));
+        assert_eq!(base(r#"cover: (at: 1.0, title: ""),"#).cover_title(), None);
+        assert!(c.validate().is_empty());
+        assert_eq!(base(r#"cover: (at: 99.0),"#).validate().len(), 1);
     }
 
     #[test]

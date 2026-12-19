@@ -47,9 +47,19 @@ pub struct Player {
 }
 
 /// Двигает время и запускает шаги, до которых оно дошло.
-fn tick(mut player: ResMut<Player>, time: Res<Time>, mut ctx: ActionCtx) {
+fn tick(
+    mut player: ResMut<Player>,
+    time: Res<Time>,
+    rec: Option<Res<crate::record::Recorder>>,
+    mut ctx: ActionCtx,
+) {
     if !player.paused {
-        player.time += time.delta_secs();
+        // При записи время идёт ровными шагами, а не по часам.
+        player.time += match &rec {
+            Some(r) if r.advancing() => r.dt(),
+            Some(_) => 0.0,
+            None => time.delta_secs(),
+        };
     }
     let now = player.time;
     let fired = player.timeline.advance(now);
@@ -121,8 +131,10 @@ fn follow_world(
             continue;
         };
         *vis = if shown { Visibility::Inherited } else { Visibility::Hidden };
-        // Val::Px умножается на UiScale, поэтому переводим в единицы UI.
-        let p = p / ui_scale.0;
+        // Интерфейс раскладывается внутри viewport камеры: убираем его
+        // сдвиг в окне, а Val::Px умножается на UiScale — делим на него.
+        let origin = camera.logical_viewport_rect().map(|r| r.min).unwrap_or(Vec2::ZERO);
+        let p = (p - origin) / ui_scale.0;
         let size = computed.size() * computed.inverse_scale_factor;
         node.left = Val::Px(p.x - size.x / 2.0);
         node.top = Val::Px(if f.above { p.y - size.y } else { p.y - size.y / 2.0 });
@@ -136,9 +148,10 @@ fn spawn_hud(
     mut commands: Commands,
     assets: Res<SceneAssets>,
     shots: Option<Res<crate::shots::Shots>>,
+    rec: Option<Res<crate::record::Recorder>>,
 ) {
     // В кадрах для ролика служебной строки быть не должно.
-    if shots.is_some() {
+    if shots.is_some() || rec.is_some() {
         return;
     }
     commands.spawn((
