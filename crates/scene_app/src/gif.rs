@@ -37,20 +37,23 @@ pub fn write_gif(
     let mut enc = gif::Encoder::new(std::io::BufWriter::new(file), w as u16, h as u16, &palette)
         .map_err(|e| e.to_string())?;
     enc.set_repeat(gif::Repeat::Infinite).map_err(|e| e.to_string())?;
-    let delay = (100.0 / fps as f32).round() as u16; // в сотых долях секунды
+    // Задержка в сотых долях секунды. При 15 fps это 6.67, поэтому
+    // чередуем 7 и 6 так, чтобы общая длина ролика не плыла.
+    let at = |i: usize| (i as f32 * 100.0 / fps as f32).round() as u16;
 
     // Пиксель не перерисовываем, если то, что уже видно на экране, отличается
     // от настоящего цвета не больше чем на NEAR по каждому каналу. Ошибка не
     // копится (сравниваем с настоящим кадром), статичные места не «кипят»,
     // а файл заметно меньше.
-    const NEAR: i32 = 8;
+    const NEAR: i32 = 14;
     let close = |idx: u8, px: &[u8; 4]| {
         let i = idx as usize * 3;
         (0..3).all(|k| (palette[i + k] as i32 - px[k] as i32).abs() <= NEAR)
     };
     // То, что сейчас видно на экране после всех кадров.
     let mut shown: Option<Vec<u8>> = None;
-    for img in &frames {
+    for (i, img) in frames.iter().enumerate() {
+        let delay = at(i + 1) - at(i);
         let indices: Vec<u8> = img.pixels().map(|p| nq.index_of(&p.0) as u8).collect();
         let buffer: Vec<u8> = match &mut shown {
             Some(shown) => indices
