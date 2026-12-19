@@ -38,7 +38,7 @@ fn part(shape: Shape, color: V3, position: V3) -> Object {
         name: String::new(),
         model: None,
         shape,
-        color,
+        color: color.into(),
         emissive: None,
         position,
         rotation: (0.0, 0.0, 0.0),

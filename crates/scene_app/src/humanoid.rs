@@ -83,30 +83,30 @@ pub fn spawn_humanoid(
 
     // Таз — опора, от него ноги и позвоночник.
     let hips = b.commands.spawn((Transform::from_xyz(0.0, 0.9, 0.0), Visibility::default(), ChildOf(root))).id();
-    b.block(hips, v(0.36, 0.16, 0.2), Vec3::ZERO, look.pants);
+    b.block(hips, v(0.36, 0.16, 0.2), Vec3::ZERO, look.pants.rgb());
 
     for (side, x, hip_j, knee_j) in [(-1.0, -0.1, Joint::HipL, Joint::KneeL), (1.0, 0.1, Joint::HipR, Joint::KneeR)] {
         let _ = side;
         let hip = b.joint(hips, hip_j, v(x, -0.02, 0.0));
-        b.block(hip, v(0.15, 0.42, 0.17), v(0.0, -0.21, 0.0), look.pants);
+        b.block(hip, v(0.15, 0.42, 0.17), v(0.0, -0.21, 0.0), look.pants.rgb());
         let knee = b.joint(hip, knee_j, v(0.0, -0.43, 0.0));
-        b.block(knee, v(0.14, 0.38, 0.16), v(0.0, -0.2, 0.0), look.pants);
-        b.block(knee, v(0.16, 0.08, 0.26), v(0.0, -0.41, 0.04), look.shoes);
+        b.block(knee, v(0.14, 0.38, 0.16), v(0.0, -0.2, 0.0), look.pants.rgb());
+        b.block(knee, v(0.16, 0.08, 0.26), v(0.0, -0.41, 0.04), look.shoes.rgb());
         j.insert(hip_j, hip);
         j.insert(knee_j, knee);
     }
 
     // Корпус.
     let spine = b.joint(hips, Joint::Spine, v(0.0, 0.08, 0.0));
-    b.block(spine, v(0.42, 0.5, 0.22), v(0.0, 0.27, 0.0), look.shirt);
+    b.block(spine, v(0.42, 0.5, 0.22), v(0.0, 0.27, 0.0), look.shirt.rgb());
     j.insert(Joint::Spine, spine);
 
     // Голова: блок лица, волосы, глаза.
     let neck = b.joint(spine, Joint::Neck, v(0.0, 0.55, 0.0));
-    b.block(neck, v(0.1, 0.06, 0.1), v(0.0, 0.03, 0.0), look.skin);
-    b.block(neck, v(0.3, 0.3, 0.28), v(0.0, 0.2, 0.0), look.skin);
-    b.block(neck, v(0.32, 0.08, 0.3), v(0.0, 0.37, 0.0), look.hair);
-    b.block(neck, v(0.32, 0.16, 0.06), v(0.0, 0.29, -0.13), look.hair);
+    b.block(neck, v(0.1, 0.06, 0.1), v(0.0, 0.03, 0.0), look.skin.rgb());
+    b.block(neck, v(0.3, 0.3, 0.28), v(0.0, 0.2, 0.0), look.skin.rgb());
+    b.block(neck, v(0.32, 0.08, 0.3), v(0.0, 0.37, 0.0), look.hair.rgb());
+    b.block(neck, v(0.32, 0.16, 0.06), v(0.0, 0.29, -0.13), look.hair.rgb());
     for x in [-0.07, 0.07] {
         b.block(neck, v(0.05, 0.06, 0.02), v(x, 0.22, 0.14), (0.08, 0.08, 0.1));
     }
@@ -115,10 +115,10 @@ pub fn spawn_humanoid(
     // Руки: рукав, предплечье, кисть.
     for (x, sh_j, el_j) in [(-0.27, Joint::ShoulderL, Joint::ElbowL), (0.27, Joint::ShoulderR, Joint::ElbowR)] {
         let sh = b.joint(spine, sh_j, v(x, 0.48, 0.0));
-        b.block(sh, v(0.13, 0.3, 0.14), v(0.0, -0.13, 0.0), look.shirt);
+        b.block(sh, v(0.13, 0.3, 0.14), v(0.0, -0.13, 0.0), look.shirt.rgb());
         let el = b.joint(sh, el_j, v(0.0, -0.3, 0.0));
-        b.block(el, v(0.11, 0.26, 0.12), v(0.0, -0.13, 0.0), look.skin);
-        b.block(el, v(0.12, 0.1, 0.12), v(0.0, -0.31, 0.0), look.skin);
+        b.block(el, v(0.11, 0.26, 0.12), v(0.0, -0.13, 0.0), look.skin.rgb());
+        b.block(el, v(0.12, 0.1, 0.12), v(0.0, -0.31, 0.0), look.skin.rgb());
         j.insert(sh_j, sh);
         j.insert(el_j, el);
     }

@@ -3,25 +3,44 @@
 // на модель gift — пока её нет, рисуются фигуры.
 SceneDef(
     name: "new_year",
-    background: (0.03, 0.05, 0.14),
-    ambient: 450.0,
+    background: (0.04, 0.07, 0.19),
+    ambient: 280.0,
+    // Вид кадра: ограниченная палитра, ночной туман прячет горизонт,
+    // остальное (bloom, глубина резкости, виньетка, AO, камера) — по умолчанию.
+    look: (
+        palette: {
+            "sky": "#0B1433",
+            "snow": "#D5E0EF",
+            "drift": "#E4ECF7",
+            "pine": "#1E6B4C",
+            "red": "#C8323E",
+            "gold": "#FFC75A",
+            "wood": "#5A3A22",
+            "blue": "#3550B0",
+        },
+        fog: (color: "sky", start: 7.0, end: 19.0),
+        grading: (saturation: 1.1, contrast: 1.08, temperature: -0.05),
+    ),
+    // Свет «как в студии»: холодная луна — основной, тёплая гирлянда —
+    // заполняющий, синий контровой сзади отделяет героев от фона.
     lights: [
-        Directional(illuminance: 4500.0, from: (4.0, 8.0, 5.0), to: (0.0, 0.0, 0.0), shadows: true),
-        Point(intensity: 120000.0, position: (-1.2, 2.2, -0.8), color: (1.0, 0.8, 0.5)),
+        Directional(illuminance: 4200.0, from: (4.0, 8.0, 5.0), to: (0.0, 0.0, 0.0), shadows: true, color: (0.78, 0.86, 1.0)),
+        Directional(illuminance: 2600.0, from: (-3.0, 4.0, -6.0), to: (0.0, 1.0, 0.0), color: (0.5, 0.65, 1.0)),
+        Point(intensity: 160000.0, position: (-1.2, 2.2, -0.8), color: (1.0, 0.75, 0.45), range: 12.0),
     ],
     objects: [
         // снег на полу и сугробы
-        (name: "floor", shape: Plane(width: 30.0, depth: 30.0), color: (0.82, 0.87, 0.94), position: (0.00, 0.00, 0.00)),
-        (name: "drift_0", shape: Sphere(radius: 0.7), color: (0.90, 0.93, 0.98), position: (-2.60, 0.00, -0.80), scale: (1.40, 0.35, 1.00)),
-        (name: "drift_1", shape: Sphere(radius: 0.9), color: (0.90, 0.93, 0.98), position: (2.40, 0.00, -1.40), scale: (1.40, 0.35, 1.00)),
-        (name: "drift_2", shape: Sphere(radius: 0.5), color: (0.90, 0.93, 0.98), position: (1.80, 0.00, 0.90), scale: (1.40, 0.35, 1.00)),
-        (name: "drift_3", shape: Sphere(radius: 1.2), color: (0.90, 0.93, 0.98), position: (-0.20, 0.00, -3.00), scale: (1.40, 0.35, 1.00)),
+        (name: "floor", shape: Plane(width: 30.0, depth: 30.0), color: "snow", position: (0.00, 0.00, 0.00)),
+        (name: "drift_0", shape: Sphere(radius: 0.7), color: "drift", position: (-2.60, 0.00, -0.80), scale: (1.40, 0.35, 1.00)),
+        (name: "drift_1", shape: Sphere(radius: 0.9), color: "drift", position: (2.40, 0.00, -1.40), scale: (1.40, 0.35, 1.00)),
+        (name: "drift_2", shape: Sphere(radius: 0.5), color: "drift", position: (1.80, 0.00, 0.90), scale: (1.40, 0.35, 1.00)),
+        (name: "drift_3", shape: Sphere(radius: 1.2), color: "drift", position: (-0.20, 0.00, -3.00), scale: (1.40, 0.35, 1.00)),
         // ёлка: ствол, три яруса, звезда
-        (name: "tree_trunk", shape: Cylinder(radius: 0.15, height: 0.5), color: (0.40, 0.25, 0.12), position: (-1.55, 0.25, -2.20)),
-        (name: "tree_tier_0", shape: Cone(radius: 1.0, height: 1.3), color: (0.10, 0.45, 0.22), position: (-1.55, 1.10, -2.20)),
-        (name: "tree_tier_1", shape: Cone(radius: 0.8, height: 1.1), color: (0.10, 0.45, 0.22), position: (-1.55, 1.85, -2.20)),
-        (name: "tree_tier_2", shape: Cone(radius: 0.55, height: 0.9), color: (0.10, 0.45, 0.22), position: (-1.55, 2.50, -2.20)),
-        (name: "star", shape: Box(x: 0.22, y: 0.22, z: 0.06), color: (1.00, 0.85, 0.20), emissive: (4.00, 3.00, 0.60), position: (-1.55, 3.08, -2.20), rotation: (0.0, 0.0, 45.0)),
+        (name: "tree_trunk", shape: Cylinder(radius: 0.15, height: 0.5), color: "wood", position: (-1.55, 0.25, -2.20)),
+        (name: "tree_tier_0", shape: Cone(radius: 1.0, height: 1.3), color: "pine", position: (-1.55, 1.10, -2.20)),
+        (name: "tree_tier_1", shape: Cone(radius: 0.8, height: 1.1), color: "pine", position: (-1.55, 1.85, -2.20)),
+        (name: "tree_tier_2", shape: Cone(radius: 0.55, height: 0.9), color: "pine", position: (-1.55, 2.50, -2.20)),
+        (name: "star", shape: Box(x: 0.22, y: 0.22, z: 0.06), color: "gold", emissive: (4.00, 3.00, 0.60), position: (-1.55, 3.08, -2.20), rotation: (0.0, 0.0, 45.0)),
         // гирлянда по спирали вокруг ёлки
         (name: "light_0", shape: Sphere(radius: 0.05), emissive: (3.00, 0.40, 0.40), position: (-0.70, 0.60, -2.20)),
         (name: "light_1", shape: Sphere(radius: 0.05), emissive: (3.00, 2.40, 0.40), position: (-0.91, 0.69, -1.67)),
@@ -50,12 +69,12 @@ SceneDef(
         (name: "light_24", shape: Sphere(radius: 0.05), emissive: (3.00, 0.40, 0.40), position: (-1.70, 2.71, -2.38)),
         (name: "light_25", shape: Sphere(radius: 0.05), emissive: (3.00, 2.40, 0.40), position: (-1.55, 2.80, -2.41)),
         // подарки
-        (name: "gift_0", model: "gift", shape: Box(x: 0.4, y: 0.4, z: 0.4), color: (0.80, 0.15, 0.15), position: (-0.90, 0.20, -1.40), rotation: (0.0, -19.6, 0.0)),
-        (name: "ribbon_0", shape: Box(x: 0.408, y: 0.408, z: 0.05), color: (1.00, 0.85, 0.30), position: (-0.90, 0.20, -1.40), rotation: (0.0, 0.0, 0.0)),
-        (name: "gift_1", model: "gift", shape: Box(x: 0.32, y: 0.32, z: 0.32), color: (0.15, 0.50, 0.25), position: (-2.20, 0.16, -1.30), rotation: (0.0, -1.8, 0.0)),
-        (name: "ribbon_1", shape: Box(x: 0.326, y: 0.326, z: 0.05), color: (1.00, 0.85, 0.30), position: (-2.20, 0.16, -1.30), rotation: (0.0, 0.0, 0.0)),
-        (name: "gift_2", model: "gift", shape: Box(x: 0.26, y: 0.26, z: 0.26), color: (0.20, 0.30, 0.75), position: (-1.25, 0.13, -1.15), rotation: (0.0, -24.3, 0.0)),
-        (name: "ribbon_2", shape: Box(x: 0.265, y: 0.265, z: 0.05), color: (1.00, 0.85, 0.30), position: (-1.25, 0.13, -1.15), rotation: (0.0, 0.0, 0.0)),
+        (name: "gift_0", model: "gift", shape: Box(x: 0.4, y: 0.4, z: 0.4), color: "red", position: (-0.90, 0.20, -1.40), rotation: (0.0, -19.6, 0.0)),
+        (name: "ribbon_0", shape: Box(x: 0.408, y: 0.408, z: 0.05), color: "gold", position: (-0.90, 0.20, -1.40), rotation: (0.0, 0.0, 0.0)),
+        (name: "gift_1", model: "gift", shape: Box(x: 0.32, y: 0.32, z: 0.32), color: "pine", position: (-2.20, 0.16, -1.30), rotation: (0.0, -1.8, 0.0)),
+        (name: "ribbon_1", shape: Box(x: 0.326, y: 0.326, z: 0.05), color: "gold", position: (-2.20, 0.16, -1.30), rotation: (0.0, 0.0, 0.0)),
+        (name: "gift_2", model: "gift", shape: Box(x: 0.26, y: 0.26, z: 0.26), color: "blue", position: (-1.25, 0.13, -1.15), rotation: (0.0, -24.3, 0.0)),
+        (name: "ribbon_2", shape: Box(x: 0.265, y: 0.265, z: 0.05), color: "gold", position: (-1.25, 0.13, -1.15), rotation: (0.0, 0.0, 0.0)),
         // снежинки в воздухе
         (name: "snow_1", shape: Sphere(radius: 0.035), color: (1.00, 1.00, 1.00), emissive: (1.50, 1.60, 1.80), position: (-1.52, 1.61, -0.86)),
         (name: "snow_3", shape: Sphere(radius: 0.045), color: (1.00, 1.00, 1.00), emissive: (1.50, 1.60, 1.80), position: (-0.76, 0.97, 0.42)),
@@ -104,12 +123,12 @@ SceneDef(
             spawn: (vertical: (-0.6, 0.0, 0.3), landscape: (-1.2, 0.0, 0.0)),
             bubble_height: 2.2,
             model: "aleksey",
-            rig: Humanoid(shirt: (0.75, 0.15, 0.18), pants: (0.2, 0.22, 0.3), hair: (0.3, 0.2, 0.12)),
+            rig: Humanoid(shirt: "red", pants: (0.2, 0.22, 0.3), hair: (0.3, 0.2, 0.12)),
             parts: [
                 // новогодний колпак на голове (крепится к шее)
-                (name: "hat_rim", shape: Cylinder(radius: 0.2, height: 0.07), color: (0.97, 0.97, 0.97), position: (0.0, 0.43, 0.0), attach: "neck"),
-                (name: "hat", shape: Cone(radius: 0.18, height: 0.38), color: (0.8, 0.1, 0.12), position: (0.0, 0.64, 0.0), rotation: (0.0, 0.0, -12.0), attach: "neck"),
-                (name: "hat_pompom", shape: Sphere(radius: 0.06), color: (0.97, 0.97, 0.97), position: (-0.05, 0.84, 0.0), attach: "neck"),
+                (name: "hat_rim", shape: Cylinder(radius: 0.2, height: 0.07), color: "drift", position: (0.0, 0.43, 0.0), attach: "neck"),
+                (name: "hat", shape: Cone(radius: 0.18, height: 0.38), color: "red", position: (0.0, 0.64, 0.0), rotation: (0.0, 0.0, -12.0), attach: "neck"),
+                (name: "hat_pompom", shape: Sphere(radius: 0.06), color: "drift", position: (-0.05, 0.84, 0.0), attach: "neck"),
             ],
         ),
         // Собеседник: наш оригинальный светящийся бирюзовый куб с глазами.
@@ -124,7 +143,7 @@ SceneDef(
                 (name: "pupil_l", shape: Sphere(radius: 0.03), color: (0.0, 0.0, 0.0), position: (-0.12, 0.08, 0.36)),
                 (name: "pupil_r", shape: Sphere(radius: 0.03), color: (0.0, 0.0, 0.0), position: (0.12, 0.08, 0.36)),
                 // шарф
-                (name: "scarf", shape: Box(x: 0.64, y: 0.08, z: 0.64), color: (0.85, 0.15, 0.2), position: (0.0, -0.2, 0.0)),
+                (name: "scarf", shape: Box(x: 0.64, y: 0.08, z: 0.64), color: "red", position: (0.0, -0.2, 0.0)),
             ],
         ),
     },

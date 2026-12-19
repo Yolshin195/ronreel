@@ -45,7 +45,7 @@ pub fn write_gif(
     // от настоящего цвета не больше чем на NEAR по каждому каналу. Ошибка не
     // копится (сравниваем с настоящим кадром), статичные места не «кипят»,
     // а файл заметно меньше.
-    const NEAR: i32 = 14;
+    const NEAR: i32 = 7;
     let close = |idx: u8, px: &[u8; 4]| {
         let i = idx as usize * 3;
         (0..3).all(|k| (palette[i + k] as i32 - px[k] as i32).abs() <= NEAR)

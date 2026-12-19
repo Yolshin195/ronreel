@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use crate::look::Paint;
 use crate::scenario::{Format, ValidationError};
 
 /// (x, y, z) или (r, g, b).
@@ -30,6 +31,9 @@ pub struct SceneDef {
     /// Актёры по имени (то же имя, что в `actors` сценария).
     pub actors: BTreeMap<String, ActorDef>,
     pub camera: ByFormat<CameraDef>,
+    /// Вид кадра: палитра, свет, постобработка. Пустой — «студийный» по умолчанию.
+    #[serde(default)]
+    pub look: crate::look::Look,
 }
 
 fn default_ambient() -> f32 {
@@ -60,12 +64,32 @@ pub struct CameraDef {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Light {
-    Directional { illuminance: f32, from: V3, to: V3, #[serde(default)] shadows: bool },
-    Point { intensity: f32, position: V3, #[serde(default = "white")] color: V3 },
+    Directional {
+        illuminance: f32,
+        from: V3,
+        to: V3,
+        #[serde(default)]
+        shadows: bool,
+        #[serde(default = "white_paint")]
+        color: Paint,
+    },
+    Point {
+        intensity: f32,
+        position: V3,
+        #[serde(default = "white_paint")]
+        color: Paint,
+        /// Дальность света, м.
+        #[serde(default = "point_range")]
+        range: f32,
+    },
 }
 
-fn white() -> V3 {
-    (1.0, 1.0, 1.0)
+fn white_paint() -> Paint {
+    Paint::Rgb(1.0, 1.0, 1.0)
+}
+
+fn point_range() -> f32 {
+    20.0
 }
 
 /// Фигура-примитив.
@@ -103,8 +127,9 @@ pub struct Object {
     pub model: Option<String>,
     /// Заглушка (или единственный вид, если модели нет).
     pub shape: Shape,
-    #[serde(default = "white")]
-    pub color: V3,
+    /// `(r, g, b)`, `"#RRGGBB"` или имя из `look.palette`.
+    #[serde(default = "white_paint")]
+    pub color: Paint,
     /// Свечение (линейный RGB, можно больше 1).
     #[serde(default)]
     pub emissive: Option<V3>,
@@ -179,6 +204,54 @@ impl SceneDef {
         Self::from_ron(&text).map_err(|e| format!("{}: {e}", path.display()))
     }
 
+    /// Все цвета сцены: (где, цвет).
+    fn paints_mut(&mut self) -> Vec<(String, &mut Paint)> {
+        let mut out: Vec<(String, &mut Paint)> = Vec::new();
+        for (i, o) in self.objects.iter_mut().enumerate() {
+            out.push((format!("objects[{i}].color"), &mut o.color));
+        }
+        for (i, l) in self.lights.iter_mut().enumerate() {
+            match l {
+                Light::Directional { color, .. } | Light::Point { color, .. } => {
+                    out.push((format!("lights[{i}].color"), color))
+                }
+            }
+        }
+        for (name, a) in self.actors.iter_mut() {
+            for (i, o) in a.parts.iter_mut().enumerate() {
+                out.push((format!("actors.{name}.parts[{i}].color"), &mut o.color));
+            }
+            if let Some(crate::rig::Rig::Humanoid(look)) = &mut a.rig {
+                for (field, p) in look.paints_mut() {
+                    out.push((format!("actors.{name}.rig.{field}"), p));
+                }
+            }
+        }
+        if let Some(fog) = self.look.fog.as_mut() {
+            if let Some(c) = fog.color.as_mut() {
+                out.push(("look.fog.color".into(), c));
+            }
+        }
+        out
+    }
+
+    /// Заменяет имена из палитры и `#hex` на `(r, g, b)`.
+    /// Возвращает места, где цвет не разобран.
+    pub fn apply_palette(&mut self) -> Vec<String> {
+        let palette = self.look.palette.clone();
+        let mut bad = Vec::new();
+        for (at, p) in self.paints_mut() {
+            match p.resolve(&palette) {
+                Some(rgb) => *p = rgb.into(),
+                None => bad.push(match p {
+                    Paint::Name(n) => format!("{at}: цвет «{n}» — нет в look.palette и не #RRGGBB"),
+                    Paint::Rgb(..) => format!("{at}: плохой цвет"),
+                }),
+            }
+        }
+        bad
+    }
+
     /// Все объекты и части актёров с именем, где они описаны.
     fn all_objects(&self) -> impl Iterator<Item = (String, &Object)> {
         let objects = self.objects.iter().enumerate().map(|(i, o)| (format!("objects[{i}]"), o));
@@ -218,7 +291,8 @@ impl SceneDef {
     /// Ошибки описания: плохие имена моделей, неположительные размеры,
     /// актёр без модели и без частей, плохая камера.
     pub fn validate(&self) -> Vec<String> {
-        let mut errors = Vec::new();
+        let mut errors = self.look.validate();
+        errors.extend(self.clone().apply_palette());
         if !is_valid_name(&self.name) {
             errors.push(format!("имя сцены «{}»: только буквы, цифры, _ и -", self.name));
         }
@@ -346,7 +420,8 @@ mod tests {
     fn defaults_are_filled() {
         let s = SceneDef::from_ron(&minimal("(shape: Box(x: 1.0, y: 1.0, z: 1.0))", ACTOR_A)).unwrap();
         let o = &s.objects[0];
-        assert_eq!(o.color, (1.0, 1.0, 1.0));
+        assert_eq!(o.color, Paint::Rgb(1.0, 1.0, 1.0));
+        assert_eq!(s.look, crate::look::Look::default());
         assert_eq!(o.scale, (1.0, 1.0, 1.0));
         assert_eq!(o.model, None);
         assert_eq!(s.ambient, 400.0);
@@ -413,7 +488,7 @@ mod tests {
         let s = SceneDef::from_ron(&minimal("", RIGGED)).unwrap();
         assert!(s.validate().is_empty(), "{:?}", s.validate());
         let crate::rig::Rig::Humanoid(look) = s.actors["a"].rig.clone().unwrap();
-        assert_eq!(look.shirt, (1.0, 0.0, 0.0));
+        assert_eq!(look.shirt, Paint::Rgb(1.0, 0.0, 0.0));
         assert_eq!(look.skin, crate::rig::HumanoidLook::default().skin);
     }
 
@@ -432,6 +507,22 @@ mod tests {
         assert_eq!(sc.validate_with_scene(&scene).len(), 1);
         let rigged = SceneDef::from_ron(&minimal("", RIGGED)).unwrap();
         assert!(sc.validate_with_scene(&rigged).is_empty());
+    }
+
+    #[test]
+    fn palette_names_are_resolved_and_checked() {
+        let obj = r##"(shape: Sphere(radius: 1.0), color: "snow"), (shape: Sphere(radius: 1.0), color: "#FF0000"), (shape: Sphere(radius: 1.0), color: "mud")"##;
+        let text = minimal(obj, RIGGED).replace("objects:", r##"look: (palette: {"snow": (0.9, 0.95, 1.0), "red": "#C03030"}), objects:"##)
+            .replace("shirt: (1.0, 0.0, 0.0)", "shirt: \"red\"");
+        let mut s = SceneDef::from_ron(&text).unwrap();
+        let errors = s.validate();
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert!(errors[0].contains("mud"));
+        assert_eq!(s.apply_palette().len(), 1);
+        assert_eq!(s.objects[0].color, Paint::Rgb(0.9, 0.95, 1.0));
+        assert_eq!(s.objects[1].color, Paint::Rgb(1.0, 0.0, 0.0));
+        let crate::rig::Rig::Humanoid(look) = s.actors["a"].rig.clone().unwrap();
+        assert_eq!(look.shirt.rgb(), (0xC0 as f32 / 255.0, 0x30 as f32 / 255.0, 0x30 as f32 / 255.0));
     }
 
     #[test]

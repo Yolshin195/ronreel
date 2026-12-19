@@ -84,6 +84,31 @@ pub fn ease_in_out(t: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
+/// Ещё мягче на краях (smootherstep): для камеры — без рывков в начале и в конце.
+pub fn smoother(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
+}
+
+/// Появление «с отскоком»: проскакивает чуть дальше цели и возвращается.
+pub fn ease_out_back(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    let c1 = 1.70158;
+    let c3 = c1 + 1.0;
+    1.0 + c3 * (t - 1.0).powi(3) + c1 * (t - 1.0).powi(2)
+}
+
+/// Движение с замахом и доводкой: сначала чуть назад, в конце чуть дальше.
+pub fn ease_in_out_back(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    let c2 = 1.70158 * 1.525 * 0.6;
+    if t < 0.5 {
+        (2.0 * t).powi(2) * ((c2 + 1.0) * 2.0 * t - c2) / 2.0
+    } else {
+        ((2.0 * t - 2.0).powi(2) * ((c2 + 1.0) * (t * 2.0 - 2.0) + c2) + 2.0) / 2.0
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -174,6 +199,13 @@ mod tests {
         assert_eq!(ease_in_out(0.5), 0.5);
         assert!(ease_in_out(0.1) < 0.1); // медленный старт
         assert_eq!(ease_in_out(2.0), 1.0);
+        for f in [smoother, ease_out_back, ease_in_out_back] {
+            assert!(f(0.0).abs() < 1e-5 && (f(1.0) - 1.0).abs() < 1e-5);
+        }
+        assert!(smoother(0.1) < ease_in_out(0.1));
+        assert!(ease_out_back(0.7) > 1.0); // отскок за цель
+        assert!(ease_in_out_back(0.1) < 0.0); // замах назад
+        assert!(ease_in_out_back(0.9) > 1.0); // доводка
     }
 
     #[test]

@@ -1,6 +1,6 @@
 //! Запись ролика без участия человека: GIF, видео MP4 и обложка.
 //!
-//! - `SCENE_GIF=docs/demo.gif` — GIF для README (`SCENE_GIF_FPS`=15, `SCENE_GIF_WIDTH`=540).
+//! - `SCENE_GIF=docs/demo.gif` — GIF для README (`SCENE_GIF_FPS`=12, `SCENE_GIF_WIDTH`=480).
 //!   Кадр рисуется вдвое крупнее и уменьшается фильтром Lanczos — текст чёткий.
 //! - `SCENE_VIDEO=out/first.mp4` — видео в полном размере кадра (`SCENE_VIDEO_FPS`=30)
 //!   и рядом обложка `first_cover.png`; нужен `ffmpeg` в PATH.
@@ -99,14 +99,14 @@ impl Recorder {
         let output = if let Ok(p) = std::env::var("SCENE_VIDEO") {
             Output::Video { path: p.into() }
         } else if let Ok(p) = std::env::var("SCENE_GIF") {
-            Output::Gif { path: p.into(), width: env_u32("SCENE_GIF_WIDTH", 540).clamp(64, 1920) }
+            Output::Gif { path: p.into(), width: env_u32("SCENE_GIF_WIDTH", 480).clamp(64, 1920) }
         } else if let Ok(p) = std::env::var("SCENE_COVER") {
             Output::Cover { path: p.into() }
         } else {
             return None;
         };
         let (fps, cover_path) = match &output {
-            Output::Gif { .. } => (env_u32("SCENE_GIF_FPS", 15), None),
+            Output::Gif { .. } => (env_u32("SCENE_GIF_FPS", 12), None),
             Output::Video { path } => (env_u32("SCENE_VIDEO_FPS", 30), Some(cover_path_for(path))),
             Output::Cover { path } => (30, Some(path.clone())),
         };

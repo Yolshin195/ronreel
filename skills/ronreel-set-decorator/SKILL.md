@@ -17,10 +17,13 @@ description: Собирает декорации (сцены) для ronreel —
 SceneDef(
     name: "office",                        // = имя файла; буквы, цифры, _ и -
     background: (0.08, 0.09, 0.13),        // цвет фона, sRGB 0..1
-    ambient: 400.0,                        // рассеянный свет (по умолчанию 400)
+    ambient: 300.0,                        // рассеянный свет (по умолчанию 400)
+    look: ( /* вид кадра, см. ниже; можно не писать — всё включено */ ),
     lights: [
-        Directional(illuminance: 6000.0, from: (4.0, 8.0, 5.0), to: (0.0, 0.0, 0.0), shadows: true),
-        Point(intensity: 100000.0, position: (0.0, 3.0, 2.0), color: (1.0, 0.9, 0.8)),
+        // color — цвет света, по умолчанию белый
+        Directional(illuminance: 5000.0, from: (-4.0, 8.0, 6.0), to: (0.0, 0.0, 0.0), shadows: true, color: (1.0, 0.92, 0.82)),
+        // range — дальность света в метрах (по умолчанию 20)
+        Point(intensity: 90000.0, position: (0.0, 3.0, 2.0), color: (1.0, 0.9, 0.8), range: 10.0),
     ],
     objects: [ /* Object, см. ниже */ ],
     actors: {
@@ -41,7 +44,7 @@ SceneDef(
     name: "desk",                      // для читаемости
     model: "desk",                     // необязательно: assets/models/desk.glb
     shape: Box(x: 1.6, y: 0.75, z: 0.8), // обязательно: вид, пока модели нет
-    color: (0.55, 0.4, 0.3),           // sRGB 0..1, по умолчанию белый
+    color: (0.55, 0.4, 0.3),           // sRGB 0..1, "#8A5A3C" или имя из look.palette; по умолчанию белый
     emissive: (0.4, 2.2, 1.9),         // свечение, линейный RGB, можно > 1
     position: (1.0, 0.375, -1.0),      // по умолчанию (0, 0, 0)
     rotation: (0.0, 30.0, 0.0),        // градусы вокруг X, Y, Z
@@ -56,6 +59,45 @@ SceneDef(
 Если `model` указан и файл есть — рисуется модель (масштаб и поворот
 применяются к ней), иначе фигура `shape`. Так сцена работает до того,
 как модель сделана.
+
+### Вид кадра `look` и студийный свет
+
+Движок сам включает HDR, тонмаппинг, bloom, туман, глубину резкости,
+виньетку, ambient occlusion, мягкие тени, цветокоррекцию и живую камеру.
+Блок `look` меняет детали; `None` выключает эффект.
+
+```ron
+look: (
+    palette: { "wall": "#3A2C28", "wood": "#9A6A44", "warm": "#FFB466" },  // 5–6 цветов
+    tonemapping: TonyMcMapface,            // None, Reinhard, AcesFitted, AgX, BlenderFilmic
+    exposure: 0.0,                         // стопы
+    grading: (saturation: 1.08, contrast: 1.06, temperature: 0.0),
+    bloom: (intensity: 0.22),              // или None
+    fog: (color: "wall", start: 8.0, end: 22.0),  // цвет по умолчанию = background
+    dof: (aperture: 2.8),                  // меньше — сильнее размытие фона; focus: 6.0 — вручную
+    vignette: (intensity: 0.35, radius: 0.85),
+    ao: true,
+    soft_shadows: true,
+    camera: (sway: 0.8, push: 0.06),       // или None — неподвижная камера
+)
+```
+
+Правила, чтобы кадр выглядел как у студии, а не как поделка:
+
+1. **Палитра**: 5–6 именованных цветов в `look.palette`, все объекты
+   красятся ими (`color: "wood"`). Один тёплый акцент против холодной базы
+   (или наоборот). Не больше одного-двух насыщенных цветов.
+2. **Свет в три точки**: основной `Directional` с тенями и тёплым или
+   холодным `color`; контровой `Directional` сзади (`from` с отрицательным
+   z) слабее и другого оттенка — отделяет героев от фона; практический
+   `Point` у источника в кадре (лампа, ёлка, экран) с `range`.
+   `ambient` 250–300, чтобы тени были видны.
+3. **Глубина**: туман `fog.end` меньше расстояния до края пола (пол 30×30
+   и камера на 7.5 м — `end` около 18–22), тогда горизонт растворяется.
+   Ставь предметы на трёх планах: передний, герои, задний (стена, окно).
+4. **Свечение**: всё, что светится в кадре, — `emissive` больше 1
+   (экран 0.3–1.2, лампа 2–3, гирлянда 3–4). Bloom подхватит.
+5. Не загромождай центр кадра: там стоят герои и появляются карточки.
 
 ### ActorDef
 
@@ -134,23 +176,37 @@ parts: [
 SceneDef(
     name: "cafe",
     background: (0.12, 0.09, 0.08),
-    ambient: 300.0,
+    ambient: 280.0,
+    look: (
+        palette: {
+            "floor": "#4A3528",
+            "wall": "#3A2C28",
+            "wood": "#9A6A44",
+            "cream": "#F2EADF",
+            "warm": "#FFB466",
+            "teal": "#3FA79A",
+        },
+        fog: (color: "wall", start: 8.0, end: 20.0),
+        grading: (temperature: 0.05),
+    ),
     lights: [
-        Directional(illuminance: 4000.0, from: (3.0, 7.0, 6.0), to: (0.0, 0.0, 0.0), shadows: true),
-        Point(intensity: 80000.0, position: (0.0, 3.2, 0.5), color: (1.0, 0.85, 0.6)),
+        Directional(illuminance: 4500.0, from: (3.0, 7.0, 6.0), to: (0.0, 0.0, 0.0), shadows: true, color: (1.0, 0.9, 0.78)),
+        Directional(illuminance: 2500.0, from: (-4.0, 5.0, -6.0), to: (0.0, 1.0, 0.0), color: (0.6, 0.75, 1.0)),
+        Point(intensity: 80000.0, position: (0.0, 3.2, 0.5), color: (1.0, 0.8, 0.55), range: 10.0),
     ],
     objects: [
-        (name: "floor", shape: Plane(width: 30.0, depth: 30.0), color: (0.3, 0.22, 0.16)),
-        (name: "back_wall", shape: Box(x: 12.0, y: 6.0, z: 0.2), color: (0.45, 0.35, 0.3), position: (0.0, 3.0, -3.0)),
-        (name: "table", model: "cafe_table", shape: Cylinder(radius: 0.45, height: 0.75), color: (0.6, 0.45, 0.3), position: (0.1, 0.375, 0.6)),
-        (name: "cup", model: "coffee_cup", shape: Cylinder(radius: 0.05, height: 0.1), color: (0.95, 0.95, 0.95), position: (0.2, 0.8, 0.6)),
+        (name: "floor", shape: Plane(width: 30.0, depth: 30.0), color: "floor"),
+        (name: "back_wall", shape: Box(x: 12.0, y: 6.0, z: 0.2), color: "wall", position: (0.0, 3.0, -3.0)),
+        (name: "pendant_lamp", shape: Cone(radius: 0.25, height: 0.25), color: "warm", emissive: (2.5, 1.7, 0.8), position: (0.0, 3.3, 0.5)),
+        (name: "table", model: "cafe_table", shape: Cylinder(radius: 0.45, height: 0.75), color: "wood", position: (0.1, 0.375, 0.6)),
+        (name: "cup", model: "coffee_cup", shape: Cylinder(radius: 0.05, height: 0.1), color: "cream", position: (0.2, 0.8, 0.6)),
     ],
     actors: {
         "aleksey": (
             spawn: (vertical: (-0.6, 0.0, 0.3), landscape: (-1.2, 0.0, 0.0)),
             bubble_height: 2.1,
             model: "aleksey",
-            rig: Humanoid(shirt: (0.45, 0.3, 0.2)),
+            rig: Humanoid(shirt: "teal"),
         ),
         "cube": (
             spawn: (vertical: (2.5, 5.5, -2.0), landscape: (4.5, 3.5, -2.0)),

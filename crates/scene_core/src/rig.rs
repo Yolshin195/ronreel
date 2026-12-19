@@ -10,6 +10,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::look::Paint;
+
 pub type Euler = (f32, f32, f32);
 
 /// Суставы. Имена (`Joint::name`) используются в `attach` у частей актёра.
@@ -69,22 +71,35 @@ impl Joint {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HumanoidLook {
     #[serde(default = "skin")]
-    pub skin: (f32, f32, f32),
+    pub skin: Paint,
     #[serde(default = "shirt")]
-    pub shirt: (f32, f32, f32),
+    pub shirt: Paint,
     #[serde(default = "pants")]
-    pub pants: (f32, f32, f32),
+    pub pants: Paint,
     #[serde(default = "shoes")]
-    pub shoes: (f32, f32, f32),
+    pub shoes: Paint,
     #[serde(default = "hair")]
-    pub hair: (f32, f32, f32),
+    pub hair: Paint,
 }
 
-fn skin() -> (f32, f32, f32) { (0.9, 0.75, 0.62) }
-fn shirt() -> (f32, f32, f32) { (0.25, 0.4, 0.8) }
-fn pants() -> (f32, f32, f32) { (0.2, 0.22, 0.3) }
-fn shoes() -> (f32, f32, f32) { (0.12, 0.12, 0.14) }
-fn hair() -> (f32, f32, f32) { (0.3, 0.2, 0.12) }
+fn skin() -> Paint { Paint::Rgb(0.9, 0.75, 0.62) }
+fn shirt() -> Paint { Paint::Rgb(0.25, 0.4, 0.8) }
+fn pants() -> Paint { Paint::Rgb(0.2, 0.22, 0.3) }
+fn shoes() -> Paint { Paint::Rgb(0.12, 0.12, 0.14) }
+fn hair() -> Paint { Paint::Rgb(0.3, 0.2, 0.12) }
+
+impl HumanoidLook {
+    /// Цвета для подстановки палитры.
+    pub fn paints_mut(&mut self) -> [(&'static str, &mut Paint); 5] {
+        [
+            ("skin", &mut self.skin),
+            ("shirt", &mut self.shirt),
+            ("pants", &mut self.pants),
+            ("shoes", &mut self.shoes),
+            ("hair", &mut self.hair),
+        ]
+    }
+}
 
 impl Default for HumanoidLook {
     fn default() -> Self {

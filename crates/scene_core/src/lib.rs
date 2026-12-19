@@ -3,6 +3,7 @@
 //! Здесь нет Bevy, поэтому всё тестируется без видеокарты:
 //! `cargo test -p scene_core`.
 
+pub mod look;
 pub mod props;
 pub mod rig;
 pub mod scenario;
@@ -13,4 +14,5 @@ pub use scenario::{Action, Cover, Format, Scenario, Step, ValidationError, RESER
 pub use props::{PileItem, PropKind};
 pub use rig::{GestureKind, HumanoidLook, Joint, Pose, Rig};
 pub use set::{ActorDef, ByFormat, CameraDef, Light, Object, SceneDef, Shape, V3};
-pub use timeline::{ease_in_out, lerp, Timeline};
+pub use look::{Look, Paint};
+pub use timeline::{ease_in_out, ease_in_out_back, ease_out_back, lerp, smoother, Timeline};

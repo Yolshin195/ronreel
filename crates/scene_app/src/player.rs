@@ -2,7 +2,7 @@
 //! длинные действия, пауза и перезапуск.
 
 use bevy::prelude::*;
-use scene_core::{ease_in_out, Scenario, Timeline};
+use scene_core::{ease_in_out, ease_in_out_back, ease_out_back, smoother, Scenario, Timeline};
 
 use crate::actions::{self, ActionCtx, Bubble, FollowWorld, Spawned, StepTween, Tween, ZoomTween};
 use crate::scene::{self, Actor, CameraRig, InitialTransform, SceneAssets};
@@ -27,7 +27,7 @@ impl Plugin for ScenarioPlugin {
                 controls,
                 tick,
                 (apply_step_tweens, apply_zoom, apply_tweens, despawn_finished_bubbles),
-                crate::humanoid::animate,
+                (crate::humanoid::animate, crate::alive::animate, crate::alive::pop_in),
                 scene::camera_rig,
                 (follow_world, update_hud),
             )
@@ -73,14 +73,17 @@ fn tick(
 
 fn apply_step_tweens(
     player: Res<Player>,
-    mut q: Query<(&StepTween, &mut Transform, Option<&mut CameraRig>)>,
+    mut q: Query<(&StepTween, &mut Transform, Option<&mut CameraRig>, Has<crate::humanoid::Rigged>)>,
 ) {
-    for (tw, mut t, rig) in &mut q {
+    for (tw, mut t, rig, walks) in &mut q {
         let Some(p) = player.timeline.progress(tw.step, player.time) else { continue };
-        let pos = tw.from.lerp(tw.to, ease_in_out(p));
         match rig {
-            Some(mut rig) => rig.target = pos,
-            None => t.translation = pos,
+            // Камера трогается и останавливается мягко, без рывка.
+            Some(mut rig) => rig.target = tw.from.lerp(tw.to, smoother(p)),
+            // Человечек идёт ногами: ровный ход.
+            None if walks => t.translation = tw.from.lerp(tw.to, ease_in_out(p)),
+            // Куб: замах назад перед рывком и доводка в конце.
+            None => t.translation = tw.from.lerp(tw.to, ease_in_out_back(p)),
         }
     }
 }
@@ -88,7 +91,7 @@ fn apply_step_tweens(
 fn apply_zoom(player: Res<Player>, mut q: Query<(&ZoomTween, &mut CameraRig)>) {
     for (z, mut rig) in &mut q {
         if let Some(p) = player.timeline.progress(z.step, player.time) {
-            rig.distance = scene_core::lerp(z.from, z.to, ease_in_out(p));
+            rig.distance = scene_core::lerp(z.from, z.to, smoother(p));
         }
     }
 }
@@ -96,9 +99,11 @@ fn apply_zoom(player: Res<Player>, mut q: Query<(&ZoomTween, &mut CameraRig)>) {
 fn apply_tweens(player: Res<Player>, mut q: Query<(&Tween, &mut Transform)>) {
     for (tw, mut t) in &mut q {
         let p = ((player.time - tw.start) / tw.duration.max(1e-3)).clamp(0.0, 1.0);
-        let k = ease_in_out(p);
+        // Появление из нуля — с отскоком, остальное — плавно.
+        let appears = tw.from.scale.max_element() < 0.25 * tw.to.scale.max_element();
+        let k = if appears { ease_out_back(p) } else { smoother(p) };
         t.translation = tw.from.translation.lerp(tw.to.translation, k);
-        t.rotation = tw.from.rotation.slerp(tw.to.rotation, k);
+        t.rotation = tw.from.rotation.slerp(tw.to.rotation, k.clamp(0.0, 1.0));
         t.scale = tw.from.scale.lerp(tw.to.scale, k);
     }
 }

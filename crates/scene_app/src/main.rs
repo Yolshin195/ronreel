@@ -4,9 +4,11 @@
 //! Пробел — пауза, R — заново.
 
 mod actions;
+mod alive;
 mod frame;
 mod gif;
 mod humanoid;
+mod look;
 mod record;
 mod player;
 mod scene;
@@ -52,6 +54,8 @@ fn main() {
         }
         std::process::exit(2);
     }
+    let mut scene_def = scene_def;
+    scene_def.apply_palette();
     let missing_models = scene_def.missing_models(&assets_path);
     if !missing_models.is_empty() {
         eprintln!("нет моделей в assets/models (рисую заглушки): {}", missing_models.join(", "));
@@ -125,6 +129,7 @@ fn main() {
             ..default()
         })
         .insert_resource(UiScale(1.0))
+        .insert_resource(look::shadow_map())
         .insert_resource(scene::Layout::new(
             scenario.format.is_vertical(),
             scene_def

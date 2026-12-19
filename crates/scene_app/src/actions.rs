@@ -88,7 +88,7 @@ pub struct ActionCtx<'w, 's> {
 pub fn start(ctx: &mut ActionCtx, index: usize, step: &Step, now: f32) {
     let actor = ctx.assets.actors.get(&step.actor).copied();
     match &step.action {
-        Action::Say { text, .. } => say(ctx, index, actor, text),
+        Action::Say { text, .. } => say(ctx, index, actor, text, now),
         Action::MoveTo { x, y, z, .. } => {
             let to = Vec3::new(*x, *y, *z);
             if step.actor == "camera" {
@@ -136,11 +136,13 @@ fn text_font(ctx: &ActionCtx, size: f32) -> TextFont {
     TextFont::from(ctx.assets.font.clone()).with_font_size(size)
 }
 
-fn say(ctx: &mut ActionCtx, index: usize, actor: Option<Entity>, text: &str) {
+fn say(ctx: &mut ActionCtx, index: usize, actor: Option<Entity>, text: &str, now: f32) {
     let font = text_font(ctx, 20.0);
     let mut e = ctx.commands.spawn((
         Spawned,
         Bubble { step: index },
+        crate::alive::PopIn { start: now },
+        UiTransform::default(),
         Text::new(text),
         font,
         TextColor(Color::srgb(0.1, 0.1, 0.12)),
@@ -230,7 +232,7 @@ fn spawn_pile(ctx: &mut ActionCtx, items: &[scene_core::PileItem], center: Vec3,
             let emissive = part.emissive.map(|e| LinearRgba::rgb(e.0, e.1, e.2)).unwrap_or(LinearRgba::BLACK);
             let mesh = ctx.meshes.add(scene::shape_mesh(part.shape));
             let mat = ctx.materials.add(StandardMaterial {
-                base_color: scene::srgb(part.color),
+                base_color: scene::srgb(part.color.rgb()),
                 emissive,
                 perceptual_roughness: 0.8,
                 ..default()

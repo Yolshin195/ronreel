@@ -3,13 +3,55 @@
 // рисуются фигуры из shape/parts, поэтому сцена работает и без моделей.
 SceneDef(
     name: "office",
-    background: (0.08, 0.09, 0.13),
-    ambient: 400.0,
+    background: (0.07, 0.09, 0.16),
+    ambient: 260.0,
+    // Вид кадра: палитра в 6 цветов (тёплое дерево и лампа против
+    // холодного синего), остальное — студийные настройки по умолчанию.
+    look: (
+        palette: {
+            "night": "#121A2E",
+            "floor": "#2B3247",
+            "wall": "#222A40",
+            "rug": "#3A2E4C",
+            "wood": "#8A5A3C",
+            "warm": "#FFB466",
+            "leaf": "#3E8E5E",
+        },
+        fog: (color: "night", start: 8.0, end: 22.0),
+    ),
+    // Три точки света: тёплый основной спереди-слева, холодный контровой
+    // сзади-справа, тёплая настольная лампа как практический свет.
     lights: [
-        Directional(illuminance: 6000.0, from: (4.0, 8.0, 5.0), to: (0.0, 0.0, 0.0), shadows: true),
+        Directional(illuminance: 5200.0, from: (-4.0, 8.0, 6.0), to: (0.0, 0.0, 0.0), shadows: true, color: (1.0, 0.92, 0.82)),
+        Directional(illuminance: 3000.0, from: (4.0, 5.0, -6.0), to: (0.0, 1.0, 0.0), color: (0.55, 0.7, 1.0)),
+        Point(intensity: 90000.0, position: (1.55, 1.6, -3.0), color: (1.0, 0.72, 0.4), range: 8.0),
+        Point(intensity: 60000.0, position: (-1.4, 3.0, -3.6), color: (0.6, 0.8, 1.0), range: 8.0),
     ],
     objects: [
-        (name: "floor", shape: Plane(width: 30.0, depth: 30.0), color: (0.18, 0.2, 0.26)),
+        (name: "floor", shape: Plane(width: 30.0, depth: 30.0), color: "floor"),
+        (name: "rug", shape: Cylinder(radius: 2.3, height: 0.02), color: "rug", position: (0.3, 0.01, -0.5), scale: (1.0, 1.0, 0.75)),
+        // задняя стена с окном (холодный лунный свет)
+        (name: "wall", shape: Box(x: 16.0, y: 7.0, z: 0.2), color: "wall", position: (0.0, 3.5, -4.6)),
+        (name: "window", shape: Box(x: 1.8, y: 1.4, z: 0.04), color: (0.6, 0.8, 1.0), emissive: (0.35, 0.6, 1.1), position: (-1.4, 3.2, -4.48)),
+        (name: "window_bar_v", shape: Box(x: 0.06, y: 1.4, z: 0.06), color: "wall", position: (-1.4, 3.2, -4.45)),
+        (name: "window_bar_h", shape: Box(x: 1.8, y: 0.06, z: 0.06), color: "wall", position: (-1.4, 3.2, -4.45)),
+        (name: "window_sill", shape: Box(x: 2.0, y: 0.08, z: 0.25), color: "wood", position: (-1.4, 2.46, -4.4)),
+        // стол с монитором и лампой
+        (name: "desk_top", model: "desk", shape: Box(x: 1.6, y: 0.08, z: 0.75), color: "wood", position: (1.5, 0.75, -3.4)),
+        (name: "desk_leg_0", shape: Box(x: 0.07, y: 0.74, z: 0.07), color: "wood", position: (0.78, 0.37, -3.72)),
+        (name: "desk_leg_1", shape: Box(x: 0.07, y: 0.74, z: 0.07), color: "wood", position: (2.22, 0.37, -3.72)),
+        (name: "desk_leg_2", shape: Box(x: 0.07, y: 0.74, z: 0.07), color: "wood", position: (0.78, 0.37, -3.08)),
+        (name: "desk_leg_3", shape: Box(x: 0.07, y: 0.74, z: 0.07), color: "wood", position: (2.22, 0.37, -3.08)),
+        (name: "monitor", shape: Box(x: 0.8, y: 0.5, z: 0.05), color: (0.06, 0.07, 0.1), position: (1.4, 1.17, -3.6)),
+        (name: "monitor_screen", shape: Box(x: 0.74, y: 0.44, z: 0.01), color: (0.2, 0.6, 0.7), emissive: (0.25, 0.9, 1.1), position: (1.4, 1.17, -3.57)),
+        (name: "monitor_stand", shape: Box(x: 0.08, y: 0.18, z: 0.08), color: (0.06, 0.07, 0.1), position: (1.4, 0.88, -3.62)),
+        (name: "lamp_base", shape: Cylinder(radius: 0.08, height: 0.03), color: "night", position: (2.0, 0.8, -3.25)),
+        (name: "lamp_stem", shape: Cylinder(radius: 0.015, height: 0.4), color: "night", position: (2.0, 1.0, -3.25)),
+        (name: "lamp_shade", shape: Cone(radius: 0.13, height: 0.15), color: "warm", emissive: (2.5, 1.6, 0.7), position: (2.0, 1.22, -3.25)),
+        // растение в углу
+        (name: "pot", shape: Cylinder(radius: 0.2, height: 0.4), color: "wood", position: (-2.3, 0.2, -3.6)),
+        (name: "plant_0", shape: Cone(radius: 0.35, height: 0.8), color: "leaf", position: (-2.3, 0.8, -3.6)),
+        (name: "plant_1", shape: Cone(radius: 0.25, height: 0.6), color: "leaf", position: (-2.3, 1.25, -3.6), rotation: (0.0, 30.0, 0.0)),
     ],
     actors: {
         // Алексей.
@@ -18,7 +60,7 @@ SceneDef(
             bubble_height: 2.1,
             model: "aleksey",
             // Блочный человечек со скелетом: жестикулирует, кивает, ходит.
-            rig: Humanoid(shirt: (0.25, 0.4, 0.8), pants: (0.2, 0.22, 0.3), hair: (0.3, 0.2, 0.12)),
+            rig: Humanoid(shirt: "#3F66C8", pants: (0.2, 0.22, 0.3), hair: (0.3, 0.2, 0.12)),
         ),
         // Собеседник: оригинальный светящийся бирюзовый куб с глазами.
         "cube": (

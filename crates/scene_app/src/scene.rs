@@ -160,7 +160,7 @@ fn spawn_object(
         ChildOf(parent),
         Mesh3d(meshes.add(shape_mesh(o.shape))),
         MeshMaterial3d(materials.add(StandardMaterial {
-            base_color: srgb(o.color),
+            base_color: srgb(o.color.rgb()),
             emissive,
             perceptual_roughness: 0.8,
             ..default()
@@ -190,15 +190,15 @@ pub fn setup(
     // Свет.
     for light in &def.lights {
         match *light {
-            scene_core::Light::Directional { illuminance, from, to, shadows } => {
+            scene_core::Light::Directional { illuminance, from, to, shadows, ref color } => {
                 commands.spawn((
-                    DirectionalLight { illuminance, shadow_maps_enabled: shadows, ..default() },
+                    crate::look::sun(illuminance, color.rgb(), shadows),
                     Transform::from_translation(v3(from)).looking_at(v3(to), Vec3::Y),
                 ));
             }
-            scene_core::Light::Point { intensity, position, color } => {
+            scene_core::Light::Point { intensity, position, ref color, range } => {
                 commands.spawn((
-                    PointLight { intensity, color: srgb(color), ..default() },
+                    PointLight { intensity, color: srgb(color.rgb()), range, ..default() },
                     Transform::from_translation(v3(position)),
                 ));
             }
@@ -225,7 +225,7 @@ pub fn setup(
                 name: "model".into(),
                 model: Some(model.clone()),
                 shape: Shape::Sphere { radius: 0.5 },
-                color: (1.0, 1.0, 1.0),
+                color: (1.0, 1.0, 1.0).into(),
                 emissive: None,
                 position: (0.0, 0.0, 0.0),
                 rotation: (0.0, 0.0, 0.0),
@@ -240,8 +240,16 @@ pub fn setup(
                 }
                 None => HashMap::new(),
             };
+            // Актёр без скелета: части крепятся к «телу», которое оживляет alive.rs.
+            let root = if a.rig.is_none() {
+                commands
+                    .spawn((crate::alive::Body::default(), Transform::default(), Visibility::default(), ChildOf(e)))
+                    .id()
+            } else {
+                e
+            };
             for o in &a.parts {
-                let parent = crate::humanoid::attach_parent(&joints, e, o);
+                let parent = crate::humanoid::attach_parent(&joints, root, o);
                 spawn_object(&mut commands, parent, o, &spec, &asset_server, &mut meshes, &mut materials);
             }
             if a.rig.is_some() {
@@ -269,13 +277,14 @@ pub fn setup(
             CameraRig { target, dir, distance, initial_distance: distance, initial_target: target },
         ))
         .id();
+    crate::look::apply_to_camera(&mut commands, camera, &def.look, bg);
 
     // Материалы и меши для действий (карточки, «сцена в сцене»).
     let mut mat = |c: Color, emissive: LinearRgba| {
         materials.add(StandardMaterial { base_color: c, emissive, perceptual_roughness: 0.8, ..default() })
     };
     let card_material = mat(Color::srgb(0.95, 0.93, 0.85), LinearRgba::BLACK);
-    let card_picked = mat(Color::srgb(1.0, 0.9, 0.4), LinearRgba::rgb(2.0, 1.6, 0.4));
+    let card_picked = mat(Color::srgb(1.0, 0.86, 0.45), LinearRgba::rgb(1.1, 0.75, 0.25));
     let card_dimmed = mat(Color::srgb(0.35, 0.35, 0.38), LinearRgba::BLACK);
     let frame_material = mat(Color::srgb(0.1, 0.1, 0.1), LinearRgba::rgb(0.3, 0.6, 1.5));
     let screen_material = mat(Color::srgb(0.05, 0.06, 0.1), LinearRgba::BLACK);
@@ -305,10 +314,35 @@ pub fn setup(
     });
 }
 
-/// Ставит камеру по `CameraRig`.
-pub fn camera_rig(mut q: Query<(&CameraRig, &mut Transform)>) {
-    for (rig, mut t) in &mut q {
-        *t = Transform::from_translation(rig.target + rig.dir * rig.distance)
-            .looking_at(rig.target, Vec3::Y);
+/// Ставит камеру по `CameraRig`: медленный наезд за ролик и лёгкое
+/// покачивание, как у оператора; фокус — на цель камеры.
+pub fn camera_rig(
+    player: Res<crate::player::Player>,
+    mut q: Query<(
+        &CameraRig,
+        &mut Transform,
+        Option<&crate::look::Motion>,
+        Option<(&crate::look::AutoFocus, &mut bevy::post_process::dof::DepthOfField)>,
+    )>,
+) {
+    let t = player.time;
+    let progress = (t / player.length.max(1e-3)).clamp(0.0, 1.0);
+    for (rig, mut tr, motion, focus) in &mut q {
+        let mut dir = rig.dir;
+        let mut distance = rig.distance;
+        if let Some(m) = motion {
+            distance *= 1.0 - m.0.push * scene_core::smoother(progress);
+            // Две медленные синусоиды с несоизмеримыми периодами: движение
+            // не повторяется и не похоже на маятник.
+            let tau = std::f32::consts::TAU;
+            let yaw = m.0.sway.to_radians() * (0.7 * (tau * t / 9.0).sin() + 0.3 * (tau * t / 5.3 + 1.0).sin());
+            let pitch = m.0.sway.to_radians() * 0.35 * (tau * t / 7.1 + 2.0).sin();
+            let right = Vec3::Y.cross(dir).normalize_or_zero();
+            dir = Quat::from_axis_angle(right, pitch) * (Quat::from_rotation_y(yaw) * dir);
+        }
+        *tr = Transform::from_translation(rig.target + dir * distance).looking_at(rig.target, Vec3::Y);
+        if let Some((auto, mut dof)) = focus {
+            dof.focal_distance = auto.0.unwrap_or(distance);
+        }
     }
 }
