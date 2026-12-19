@@ -109,6 +109,8 @@ pub fn start(ctx: &mut ActionCtx, index: usize, step: &Step, now: f32) {
         }
         Action::PickCard { title } => pick_card(ctx, title, now),
         Action::ShowSceneInScene => scene_in_scene(ctx, now),
+        // Жест проигрывает humanoid::animate по прогрессу шага.
+        Action::Gesture { .. } => {}
     }
 }
 

@@ -12,15 +12,13 @@ SceneDef(
         (name: "floor", shape: Plane(width: 30.0, depth: 30.0), color: (0.18, 0.2, 0.26)),
     ],
     actors: {
-        // Алексей: заглушка из капсулы и головы.
+        // Алексей.
         "aleksey": (
             spawn: (vertical: (-0.6, 0.0, 0.3), landscape: (-1.2, 0.0, 0.0)),
             bubble_height: 2.1,
             model: "aleksey",
-            parts: [
-                (name: "body", shape: Capsule(radius: 0.28, length: 0.8), color: (0.25, 0.4, 0.8), position: (0.0, 0.7, 0.0)),
-                (name: "head", shape: Sphere(radius: 0.25), color: (0.9, 0.75, 0.62), position: (0.0, 1.55, 0.0)),
-            ],
+            // Блочный человечек со скелетом: жестикулирует, кивает, ходит.
+            rig: Humanoid(shirt: (0.25, 0.4, 0.8), pants: (0.2, 0.22, 0.3), hair: (0.3, 0.2, 0.12)),
         ),
         // Собеседник: оригинальный светящийся бирюзовый куб с глазами.
         "cube": (

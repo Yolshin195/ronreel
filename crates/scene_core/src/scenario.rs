@@ -90,6 +90,14 @@ pub enum Action {
     PickCard { title: String },
     /// Сцена в сцене: внутри кадра начинает собираться та же сцена.
     ShowSceneInScene,
+    /// Жест актёра со скелетом: `Gesture(name: Wave)`. Без `duration` —
+    /// длительность жеста по умолчанию. Во время `Say` человечек и так
+    /// жестикулирует сам; `Gesture` нужен для заметного движения.
+    Gesture {
+        name: crate::rig::GestureKind,
+        #[serde(default)]
+        duration: Option<f32>,
+    },
 }
 
 impl Action {
@@ -99,6 +107,7 @@ impl Action {
             Action::Say { duration, .. } => duration.unwrap_or(Self::DEFAULT_SAY_SECONDS),
             Action::MoveTo { duration, .. } | Action::Zoom { duration, .. } => *duration,
             Action::SpawnCards { .. } | Action::PickCard { .. } | Action::ShowSceneInScene => 0.0,
+            Action::Gesture { name, duration } => duration.unwrap_or(name.default_duration()),
         }
     }
 
@@ -113,6 +122,7 @@ impl Action {
             Action::SpawnCards { .. } => "SpawnCards",
             Action::PickCard { .. } => "PickCard",
             Action::ShowSceneInScene => "ShowSceneInScene",
+            Action::Gesture { .. } => "Gesture",
         }
     }
 }
@@ -142,7 +152,9 @@ impl Scenario {
     /// Включено `implicit_some`: можно писать `duration: 5.0` вместо `Some(5.0)`.
     pub fn from_ron(text: &str) -> Result<Self, ron::error::SpannedError> {
         ron::Options::default()
-            .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
+            .with_default_extension(
+                ron::extensions::Extensions::IMPLICIT_SOME | ron::extensions::Extensions::UNWRAP_VARIANT_NEWTYPES,
+            )
             .from_str(text)
     }
 
@@ -156,7 +168,12 @@ impl Scenario {
 
     /// Записать сценарий обратно в RON (удобно для генерации).
     pub fn to_ron(&self) -> String {
-        ron::ser::to_string_pretty(self, ron::ser::PrettyConfig::default())
+        ron::ser::to_string_pretty(
+            self,
+            ron::ser::PrettyConfig::default().extensions(
+                ron::extensions::Extensions::IMPLICIT_SOME | ron::extensions::Extensions::UNWRAP_VARIANT_NEWTYPES,
+            ),
+        )
             .expect("сценарий всегда сериализуется")
     }
 
@@ -201,7 +218,8 @@ impl Scenario {
                 });
             }
             let long = matches!(step.action, Action::MoveTo { .. } | Action::Zoom { .. })
-                || matches!(step.action, Action::Say { duration: Some(_), .. });
+                || matches!(step.action, Action::Say { duration: Some(_), .. })
+                || matches!(step.action, Action::Gesture { duration: Some(_), .. });
             if long && !(step.action.duration() > 0.0) {
                 errors.push(ValidationError {
                     step: i,
@@ -333,6 +351,20 @@ mod tests {
         );
         assert_eq!(s.steps[4].action.duration(), 0.0);
         assert_eq!(s.steps[6].action, Action::ShowSceneInScene);
+        assert!(s.validate().is_empty());
+    }
+
+    #[test]
+    fn gesture_parses_with_default_duration() {
+        let s = Scenario::from_ron(
+            r#"Scenario(title: "t", actors: ["a"], steps: [
+                (at: 0.0, actor: "a", action: Gesture(name: Wave)),
+                (at: 2.0, actor: "a", action: Gesture(name: Shrug, duration: 3.0)),
+            ])"#,
+        )
+        .unwrap();
+        assert_eq!(s.steps[0].action.duration(), crate::rig::GestureKind::Wave.default_duration());
+        assert_eq!(s.steps[1].action.duration(), 3.0);
         assert!(s.validate().is_empty());
     }
 

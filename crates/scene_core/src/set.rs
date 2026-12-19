@@ -115,6 +115,10 @@ pub struct Object {
     pub rotation: V3,
     #[serde(default = "one")]
     pub scale: V3,
+    /// Для части актёра со скелетом: сустав, к которому она крепится
+    /// (`neck` — голова, `elbow_r` — правое предплечье и т.д.).
+    #[serde(default)]
+    pub attach: Option<String>,
 }
 
 fn one() -> V3 {
@@ -131,9 +135,12 @@ pub struct ActorDef {
     /// Модель актёра. Если файла нет — рисуется `parts`.
     #[serde(default)]
     pub model: Option<String>,
-    /// Части-примитивы (координаты относительно актёра).
+    /// Части-примитивы (координаты относительно актёра или сустава из `attach`).
     #[serde(default)]
     pub parts: Vec<Object>,
+    /// Скелет: `Humanoid(...)` — блочный человечек с суставами и жестами.
+    #[serde(default)]
+    pub rig: Option<crate::rig::Rig>,
 }
 
 fn default_bubble() -> f32 {
@@ -159,7 +166,9 @@ pub fn scene_path(assets: &Path, scene: &str) -> PathBuf {
 impl SceneDef {
     pub fn from_ron(text: &str) -> Result<Self, ron::error::SpannedError> {
         ron::Options::default()
-            .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
+            .with_default_extension(
+                ron::extensions::Extensions::IMPLICIT_SOME | ron::extensions::Extensions::UNWRAP_VARIANT_NEWTYPES,
+            )
             .from_str(text)
     }
 
@@ -224,8 +233,22 @@ impl SceneDef {
             }
         }
         for (name, a) in &self.actors {
-            if a.model.is_none() && a.parts.is_empty() {
-                errors.push(format!("actors.{name}: нет ни model, ни parts"));
+            if a.model.is_none() && a.parts.is_empty() && a.rig.is_none() {
+                errors.push(format!("actors.{name}: нет ни model, ни parts, ни rig"));
+            }
+            for (i, part) in a.parts.iter().enumerate() {
+                let Some(j) = &part.attach else { continue };
+                if a.rig.is_none() {
+                    errors.push(format!("actors.{name}.parts[{i}]: attach «{j}» есть только у актёра с rig"));
+                } else if crate::rig::Joint::from_name(j).is_none() {
+                    let names: Vec<_> = crate::rig::Joint::ALL.iter().map(|j| j.name()).collect();
+                    errors.push(format!("actors.{name}.parts[{i}]: нет сустава «{j}» (есть: {})", names.join(", ")));
+                }
+            }
+        }
+        for (at, o) in self.objects.iter().enumerate() {
+            if o.attach.is_some() {
+                errors.push(format!("objects[{at}]: attach бывает только у частей актёра"));
             }
         }
         for (fmt, cam) in [("vertical", &self.camera.vertical), ("landscape", &self.camera.landscape)] {
@@ -248,6 +271,17 @@ impl crate::scenario::Scenario {
                     step: 0,
                     message: format!("актёра «{actor}» нет в сцене «{}»", scene.name),
                 });
+            }
+        }
+        for (i, step) in self.steps.iter().enumerate() {
+            if matches!(step.action, crate::scenario::Action::Gesture { .. }) {
+                let rigged = scene.actors.get(&step.actor).is_some_and(|a| a.rig.is_some());
+                if !rigged {
+                    errors.push(ValidationError {
+                        step: i,
+                        message: format!("Gesture: у актёра «{}» нет скелета (rig) в сцене", step.actor),
+                    });
+                }
             }
         }
         errors
@@ -369,6 +403,35 @@ mod tests {
         let errors = sc.validate_with_scene(&scene);
         assert_eq!(errors.len(), 1);
         assert!(errors[0].message.contains("«b»"));
+    }
+
+    const RIGGED: &str = r#""a": (spawn: (vertical: (0.0, 0.0, 0.0), landscape: (0.0, 0.0, 0.0)), rig: Humanoid(shirt: (1.0, 0.0, 0.0)),
+        parts: [(shape: Cone(radius: 0.2, height: 0.4), attach: "neck")])"#;
+
+    #[test]
+    fn rigged_actor_with_attached_part_is_valid() {
+        let s = SceneDef::from_ron(&minimal("", RIGGED)).unwrap();
+        assert!(s.validate().is_empty(), "{:?}", s.validate());
+        let crate::rig::Rig::Humanoid(look) = s.actors["a"].rig.clone().unwrap();
+        assert_eq!(look.shirt, (1.0, 0.0, 0.0));
+        assert_eq!(look.skin, crate::rig::HumanoidLook::default().skin);
+    }
+
+    #[test]
+    fn bad_attach_is_an_error() {
+        let bad_joint = RIGGED.replace("\"neck\"", "\"tail\"");
+        assert_eq!(SceneDef::from_ron(&minimal("", &bad_joint)).unwrap().validate().len(), 1);
+        let no_rig = r#""a": (spawn: (vertical: (0.0, 0.0, 0.0), landscape: (0.0, 0.0, 0.0)), parts: [(shape: Sphere(radius: 0.1), attach: "neck")])"#;
+        assert_eq!(SceneDef::from_ron(&minimal("", no_rig)).unwrap().validate().len(), 1);
+    }
+
+    #[test]
+    fn gesture_needs_rig() {
+        let scene = SceneDef::from_ron(&minimal("", ACTOR_A)).unwrap();
+        let sc = Scenario::from_ron(r#"Scenario(title: "t", scene: "test", actors: ["a"], steps: [(at: 0.0, actor: "a", action: Gesture(name: Nod))])"#).unwrap();
+        assert_eq!(sc.validate_with_scene(&scene).len(), 1);
+        let rigged = SceneDef::from_ron(&minimal("", RIGGED)).unwrap();
+        assert!(sc.validate_with_scene(&rigged).is_empty());
     }
 
     #[test]

@@ -6,6 +6,7 @@
 mod actions;
 mod frame;
 mod gif;
+mod humanoid;
 mod record;
 mod player;
 mod scene;

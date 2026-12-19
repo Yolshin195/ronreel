@@ -10,6 +10,7 @@ Scenario(
     actors: ["aleksey", "cube"],
     steps: [
         (at: 0.5, actor: "aleksey", action: Say(text: "Привет!", duration: 1.5)),
+        (at: 0.4, actor: "aleksey", action: Gesture(name: Wave)),
         (at: 1.5, actor: "cube", action: MoveTo(x: 0.7, y: 1.1, z: 0.8, duration: 1.0)),
         (at: 2.5, actor: "cube", action: Say(text: "Привет! Сегодня начнём новую идею или хотя бы одну завершим?", duration: 3.5)),
         (at: 6.0, actor: "camera", action: Zoom(distance: 10.0, duration: 2.0)),
@@ -21,8 +22,10 @@ Scenario(
         ])),
         (at: 9.0, actor: "aleksey", action: Say(text: "Давай вот эту.", duration: 1.5)),
         (at: 10.0, actor: "aleksey", action: PickCard(title: "Конвейер 3D-сцен")),
+        (at: 9.8, actor: "aleksey", action: Gesture(name: Point, duration: 1.2)),
         (at: 11.0, actor: "scene", action: ShowSceneInScene),
         (at: 11.5, actor: "camera", action: Zoom(distance: 9.0, duration: 2.5)),
         (at: 12.0, actor: "cube", action: Say(text: "Поехали. Собираем сцену прямо в кадре.", duration: 3.0)),
+        (at: 12.3, actor: "aleksey", action: Gesture(name: Nod)),
     ],
 )

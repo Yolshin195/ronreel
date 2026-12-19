@@ -8,7 +8,6 @@ use std::collections::{HashMap, HashSet};
 
 /// Имя актёра из сценария (`aleksey`, `cube`).
 #[derive(Component)]
-#[allow(dead_code)] // имя пригодится для отладки
 pub struct Actor(pub String);
 
 /// Где актёр стоял в начале — для перезапуска.
@@ -138,7 +137,8 @@ fn object_transform(o: &Object) -> Transform {
 /// Компоненты для объекта: модель glTF, если она есть в библиотеке,
 /// иначе фигура-заглушка.
 fn spawn_object(
-    parent: &mut ChildSpawnerCommands,
+    commands: &mut Commands,
+    parent: Entity,
     o: &Object,
     spec: &SceneSpec,
     asset_server: &AssetServer,
@@ -148,11 +148,12 @@ fn spawn_object(
     let t = object_transform(o);
     if let Some(model) = o.model.as_ref().filter(|m| !spec.missing_models.contains(*m)) {
         let path = GltfAssetLabel::Scene(0).from_asset(format!("models/{model}.glb"));
-        parent.spawn((WorldAssetRoot(asset_server.load(path)), t));
+        commands.spawn((WorldAssetRoot(asset_server.load(path)), t, ChildOf(parent)));
         return;
     }
     let emissive = o.emissive.map(|e| LinearRgba::rgb(e.0, e.1, e.2)).unwrap_or(LinearRgba::BLACK);
-    parent.spawn((
+    commands.spawn((
+        ChildOf(parent),
         Mesh3d(meshes.add(shape_mesh(o.shape))),
         MeshMaterial3d(materials.add(StandardMaterial {
             base_color: srgb(o.color),
@@ -175,13 +176,12 @@ pub fn setup(
     let format = spec.format;
 
     // Объекты декорации.
-    commands
+    let set_root = commands
         .spawn((Name::new(format!("scene:{}", def.name)), Transform::default(), Visibility::default()))
-        .with_children(|p| {
-            for o in &def.objects {
-                spawn_object(p, o, &spec, &asset_server, &mut meshes, &mut materials);
-            }
-        });
+        .id();
+    for o in &def.objects {
+        spawn_object(&mut commands, set_root, o, &spec, &asset_server, &mut meshes, &mut materials);
+    }
 
     // Свет.
     for light in &def.lights {
@@ -205,19 +205,6 @@ pub fn setup(
     let mut actors = HashMap::new();
     for (name, a) in &def.actors {
         let t = Transform::from_translation(v3(*a.spawn.get(format)));
-        let mut parts = a.parts.clone();
-        if let Some(model) = a.model.as_ref().filter(|m| !spec.missing_models.contains(*m)) {
-            parts = vec![Object {
-                name: "model".into(),
-                model: Some(model.clone()),
-                shape: Shape::Sphere { radius: 0.5 },
-                color: (1.0, 1.0, 1.0),
-                emissive: None,
-                position: (0.0, 0.0, 0.0),
-                rotation: (0.0, 0.0, 0.0),
-                scale: (1.0, 1.0, 1.0),
-            }];
-        }
         let e = commands
             .spawn((
                 Actor(name.clone()),
@@ -226,12 +213,37 @@ pub fn setup(
                 t,
                 Visibility::default(),
             ))
-            .with_children(|p| {
-                for o in &parts {
-                    spawn_object(p, o, &spec, &asset_server, &mut meshes, &mut materials);
-                }
-            })
             .id();
+        let model = a.model.as_ref().filter(|m| !spec.missing_models.contains(*m));
+        if let Some(model) = model {
+            // Готовая модель из библиотеки заменяет скелет и части.
+            let o = Object {
+                name: "model".into(),
+                model: Some(model.clone()),
+                shape: Shape::Sphere { radius: 0.5 },
+                color: (1.0, 1.0, 1.0),
+                emissive: None,
+                position: (0.0, 0.0, 0.0),
+                rotation: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+                attach: None,
+            };
+            spawn_object(&mut commands, e, &o, &spec, &asset_server, &mut meshes, &mut materials);
+        } else {
+            let joints = match &a.rig {
+                Some(scene_core::Rig::Humanoid(look)) => {
+                    crate::humanoid::spawn_humanoid(&mut commands, &mut meshes, &mut materials, e, look)
+                }
+                None => HashMap::new(),
+            };
+            for o in &a.parts {
+                let parent = crate::humanoid::attach_parent(&joints, e, o);
+                spawn_object(&mut commands, parent, o, &spec, &asset_server, &mut meshes, &mut materials);
+            }
+            if a.rig.is_some() {
+                commands.entity(e).insert(crate::humanoid::rigged(joints));
+            }
+        }
         actors.insert(name.clone(), e);
     }
 
