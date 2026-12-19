@@ -5,7 +5,7 @@
 
 use bevy::camera::Viewport;
 use bevy::prelude::*;
-use bevy::window::{Monitor, PrimaryWindow};
+use bevy::window::{Monitor, PrimaryWindow, WindowResized};
 
 use crate::scene::CameraRig;
 
@@ -59,6 +59,42 @@ pub fn letterbox(
     }
 }
 
+/// Размер окна с пропорцией `ratio` (ширина/высота): берём сторону, которую
+/// пользователь потянул сильнее, а вторую подгоняем.
+pub fn lock_size(cur: Vec2, prev: Vec2, ratio: f32) -> Vec2 {
+    let dw = (cur.x - prev.x).abs() / prev.x.max(1.0);
+    let dh = (cur.y - prev.y).abs() / prev.y.max(1.0);
+    if dw >= dh {
+        Vec2::new(cur.x, (cur.x / ratio).round())
+    } else {
+        Vec2::new((cur.y * ratio).round(), cur.y)
+    }
+}
+
+/// Окно предпросмотра меняет размер только в пропорции кадра. winit не умеет
+/// закреплять пропорцию окна, поэтому после каждого изменения размера
+/// подгоняем вторую сторону сами. Поля из `letterbox` остаются запасным
+/// вариантом на время перетаскивания.
+pub fn lock_aspect(
+    aspect: Res<FrameAspect>,
+    mut resized: MessageReader<WindowResized>,
+    mut windows: Query<&mut Window, With<PrimaryWindow>>,
+    mut last: Local<Option<Vec2>>,
+) {
+    let Some(ev) = resized.read().last() else { return };
+    if !aspect.preview {
+        return;
+    }
+    let Ok(mut window) = windows.single_mut() else { return };
+    let cur = Vec2::new(ev.width, ev.height);
+    let ratio = aspect.width as f32 / aspect.height as f32;
+    let target = lock_size(cur, last.unwrap_or(cur), ratio);
+    if (target - cur).abs().max_element() > 1.0 {
+        window.resolution.set(target.x, target.y);
+    }
+    *last = Some(target);
+}
+
 /// При старте: если окно предпросмотра выше экрана, уменьшаем до 90% высоты.
 pub fn fit_to_monitor(
     aspect: Res<FrameAspect>,
@@ -102,6 +138,27 @@ mod tests {
         let (pos, size) = fit_rect(UVec2::new(400, 1000), UVec2::new(1080, 1920));
         assert_eq!(size, UVec2::new(400, 711));
         assert_eq!(pos, UVec2::new(0, 144));
+    }
+
+    #[test]
+    fn dragging_width_fixes_height() {
+        let r = 9.0 / 16.0;
+        let prev = Vec2::new(450.0, 800.0);
+        assert_eq!(lock_size(Vec2::new(540.0, 805.0), prev, r), Vec2::new(540.0, 960.0));
+    }
+
+    #[test]
+    fn dragging_height_fixes_width() {
+        let r = 9.0 / 16.0;
+        let prev = Vec2::new(450.0, 800.0);
+        assert_eq!(lock_size(Vec2::new(452.0, 640.0), prev, r), Vec2::new(360.0, 640.0));
+    }
+
+    #[test]
+    fn landscape_ratio() {
+        let r = 16.0 / 9.0;
+        let prev = Vec2::new(1280.0, 720.0);
+        assert_eq!(lock_size(Vec2::new(1600.0, 730.0), prev, r), Vec2::new(1600.0, 900.0));
     }
 
     #[test]

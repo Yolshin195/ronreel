@@ -139,6 +139,6 @@ fn main() {
         })
         .add_plugins(player::ScenarioPlugin { scenario })
         .add_systems(PostUpdate, (shots::take_shots, record::record))
-        .add_systems(First, (frame::fit_to_monitor, frame::letterbox))
+        .add_systems(First, (frame::fit_to_monitor, frame::lock_aspect, frame::letterbox).chain())
         .run();
 }
