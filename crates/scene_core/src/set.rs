@@ -75,6 +75,8 @@ pub enum Shape {
     Sphere { radius: f32 },
     Capsule { radius: f32, length: f32 },
     Cylinder { radius: f32, height: f32 },
+    /// Конус: основание внизу, вершина вверху, центр посередине высоты.
+    Cone { radius: f32, height: f32 },
     Plane { width: f32, depth: f32 },
 }
 
@@ -85,6 +87,7 @@ impl Shape {
             Shape::Sphere { radius } => vec![radius],
             Shape::Capsule { radius, length } => vec![radius, length],
             Shape::Cylinder { radius, height } => vec![radius, height],
+            Shape::Cone { radius, height } => vec![radius, height],
             Shape::Plane { width, depth } => vec![width, depth],
         }
     }

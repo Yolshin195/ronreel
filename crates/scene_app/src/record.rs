@@ -1,6 +1,7 @@
 //! Запись ролика без участия человека: GIF, видео MP4 и обложка.
 //!
-//! - `SCENE_GIF=docs/demo.gif` — GIF для README (`SCENE_GIF_FPS`=12, `SCENE_GIF_WIDTH`=320).
+//! - `SCENE_GIF=docs/demo.gif` — GIF для README (`SCENE_GIF_FPS`=20, `SCENE_GIF_WIDTH`=540).
+//!   Кадр рисуется вдвое крупнее и уменьшается фильтром Lanczos — текст чёткий.
 //! - `SCENE_VIDEO=out/first.mp4` — видео в полном размере кадра (`SCENE_VIDEO_FPS`=30)
 //!   и рядом обложка `first_cover.png`; нужен `ffmpeg` в PATH.
 //! - `SCENE_COVER=out/cover.png` — только обложка.
@@ -98,14 +99,14 @@ impl Recorder {
         let output = if let Ok(p) = std::env::var("SCENE_VIDEO") {
             Output::Video { path: p.into() }
         } else if let Ok(p) = std::env::var("SCENE_GIF") {
-            Output::Gif { path: p.into(), width: env_u32("SCENE_GIF_WIDTH", 320).clamp(64, 1920) }
+            Output::Gif { path: p.into(), width: env_u32("SCENE_GIF_WIDTH", 540).clamp(64, 1920) }
         } else if let Ok(p) = std::env::var("SCENE_COVER") {
             Output::Cover { path: p.into() }
         } else {
             return None;
         };
         let (fps, cover_path) = match &output {
-            Output::Gif { .. } => (env_u32("SCENE_GIF_FPS", 12), None),
+            Output::Gif { .. } => (env_u32("SCENE_GIF_FPS", 20), None),
             Output::Video { path } => (env_u32("SCENE_VIDEO_FPS", 30), Some(cover_path_for(path))),
             Output::Cover { path } => (30, Some(path.clone())),
         };
@@ -136,7 +137,8 @@ impl Recorder {
     /// Ширина окна при записи (None — полный размер кадра).
     pub fn window_width(&self) -> Option<u32> {
         match self.output {
-            Output::Gif { width, .. } => Some(width),
+            // Рисуем вдвое крупнее, потом уменьшаем (сглаживание и чёткий текст).
+            Output::Gif { width, .. } => Some(width * 2),
             _ => None,
         }
     }
@@ -273,13 +275,21 @@ pub fn record(
             let index = rec.requested;
             rec.requested += 1;
             let gif = rec.gif_frames.clone();
+            let gif_width = match rec.output {
+                Output::Gif { width, .. } => width,
+                _ => 0,
+            };
             let video = rec.video.clone();
             commands.spawn(Screenshot::primary_window()).observe(move |c: On<ScreenshotCaptured>| {
                 let Ok(img) = c.image.clone().try_into_dynamic() else { return };
                 let rgba = img.to_rgba8();
                 match &video {
                     Some(v) => v.lock().unwrap().push(index, rgba.into_raw()),
-                    None => gif.lock().unwrap().push((index, rgba)),
+                    None => {
+                        let h = (rgba.height() as f32 * gif_width as f32 / rgba.width() as f32).round() as u32;
+                        let small = image::imageops::resize(&rgba, gif_width, h, image::imageops::FilterType::Lanczos3);
+                        gif.lock().unwrap().push((index, small));
+                    }
                 }
             });
         }

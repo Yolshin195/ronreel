@@ -1,0 +1,20 @@
+// Новогодний ролик для README. Собран по навыку skills/ronreel-scenario-writer.
+Scenario(
+    title: "С Новым годом!",
+    format: Vertical,
+    scene: "new_year",
+    cover: (at: 9.6, title: "С Новым годом!"),
+    actors: ["aleksey", "cube"],
+    steps: [
+        (at: 0.4, actor: "aleksey", action: Say(text: "С наступающим!", duration: 1.5)),
+        (at: 1.0, actor: "cube", action: MoveTo(x: 0.7, y: 1.1, z: 0.8, duration: 1.0)),
+        (at: 2.1, actor: "cube", action: Say(text: "С Новым годом! Какую идею берём в 2027?", duration: 3.2)),
+        (at: 5.4, actor: "camera", action: Zoom(distance: 10.0, duration: 2.0)),
+        (at: 5.8, actor: "scene", action: SpawnCards(titles: ["Попаданец", "Бортовой журнал", "ronreel"])),
+        (at: 7.6, actor: "aleksey", action: Say(text: "Конечно, ronreel!", duration: 1.6)),
+        (at: 8.4, actor: "aleksey", action: PickCard(title: "ronreel")),
+        (at: 9.4, actor: "scene", action: ShowSceneInScene),
+        (at: 10.0, actor: "camera", action: Zoom(distance: 9.0, duration: 2.0)),
+        (at: 10.4, actor: "cube", action: Say(text: "Ролики из текста. С праздником!", duration: 2.6)),
+    ],
+)

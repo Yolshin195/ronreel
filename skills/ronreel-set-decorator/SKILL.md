@@ -50,7 +50,7 @@ SceneDef(
 ```
 
 Фигуры: `Box(x, y, z)`, `Sphere(radius)`, `Capsule(radius, length)`,
-`Cylinder(radius, height)`, `Plane(width, depth)`. Все размеры `> 0`, в метрах.
+`Cylinder(radius, height)`, `Cone(radius, height)`, `Plane(width, depth)`. Все размеры `> 0`, в метрах.
 Позиция — центр фигуры (коробка высотой 0.75 на полу стоит на `y = 0.375`).
 
 Если `model` указан и файл есть — рисуется модель (масштаб и поворот

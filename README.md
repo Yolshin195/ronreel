@@ -1,6 +1,8 @@
 # ronreel — конвейер 3D-сцен по текстовому сценарию
 
-<p align="center"><img src="docs/demo.gif" width="300" alt="Первый ролик: Алексей и светящийся куб выбирают идею"></p>
+<p align="center"><img src="docs/new_year.gif" width="300" alt="Новогодний ролик: Алексей и светящийся куб у ёлки выбирают идею на 2027 год"></p>
+
+<p align="center"><sub>Этот ролик целиком собран из двух текстовых файлов: <code>assets/scenarios/new_year.ron</code> и <code>assets/scenes/new_year.ron</code>.</sub></p>
 
 Ролик описывается текстовым сценарием в RON (его можно генерировать и
 перегенерировать), а Bevy его проигрывает. Персонажи пока из примитивов:
@@ -14,10 +16,11 @@
 - `crates/scene_app` — проигрыватель на Bevy 0.20: сцена, плагин
   `ScenarioPlugin`, обработчики действий (`actions.rs`).
 - `assets/scenes/office.ron` — декорация: пол, свет, камера, актёры.
+- `assets/scenes/new_year.ron`, `assets/scenarios/new_year.ron` — новогодний ролик: ёлка с гирляндой, снег, подарки.
 - `assets/models/` — библиотека моделей glTF (`<имя>.glb`), пока пустая.
 - `assets/scenarios/first.ron` — первый ролик «Привет, начнём новую идею?», вертикальный 9:16.
 - `assets/scenarios/first_landscape.ron` — тот же ролик в горизонтальном 16:9.
-- `docs/demo.gif` — GIF первого ролика, `docs/*.png` — кадры и обложка.
+- `docs/new_year.gif` — новогодний ролик (сцена `new_year`), `docs/demo.gif` — первый ролик, `docs/*.png` — кадры и обложка.
 - `skills/` — навыки для Claude: сценарист и декоратор сцен.
 - `assets/fonts/DejaVuSans.ttf` — шрифт с кириллицей (встроенный шрифт Bevy её не рисует).
 
@@ -65,8 +68,10 @@ SCENE_GIF=docs/demo.gif cargo run --release     # GIF для README
   При публикации Reels нажмите «Изменить обложку» → «Добавить из фотопленки»
   и выберите `first_cover.png`. YouTube Shorts обложку из файла тоже не
   берёт: там кадр выбирается в приложении.
-- **GIF**: `SCENE_GIF_FPS` (12) и `SCENE_GIF_WIDTH` (320). Одна общая палитра
-  и прозрачные неизменившиеся пиксели — первый ролик весит ~650 КБ.
+- **GIF**: `SCENE_GIF_FPS` (20) и `SCENE_GIF_WIDTH` (540). Кадр рисуется
+  вдвое крупнее и уменьшается фильтром Lanczos, поэтому текст читается.
+  Одна общая палитра, а пиксели, которые почти не изменились, не
+  перерисовываются — новогодний ролик весит ~2.3 МБ.
 
 ## Навыки для Claude
 
@@ -179,7 +184,7 @@ SceneDef(
 ```
 
 Фигуры: `Box(x, y, z)`, `Sphere(radius)`, `Capsule(radius, length)`,
-`Cylinder(radius, height)`, `Plane(width, depth)`. У объекта есть
+`Cylinder(radius, height)`, `Cone(radius, height)`, `Plane(width, depth)`. У объекта есть
 `position`, `rotation` (градусы вокруг X, Y, Z), `scale`, `color`,
 `emissive` (свечение). Позиция актёра и камера задаются отдельно для
 вертикального и горизонтального кадра.

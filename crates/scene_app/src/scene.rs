@@ -118,6 +118,7 @@ fn shape_mesh(shape: Shape) -> Mesh {
         Shape::Sphere { radius } => Sphere::new(radius).mesh().ico(2).unwrap(),
         Shape::Capsule { radius, length } => Capsule3d::new(radius, length).into(),
         Shape::Cylinder { radius, height } => Cylinder::new(radius, height).into(),
+        Shape::Cone { radius, height } => Cone { radius, height }.into(),
         Shape::Plane { width, depth } => Plane3d::default().mesh().size(width, depth).into(),
     }
 }

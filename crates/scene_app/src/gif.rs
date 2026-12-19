@@ -39,22 +39,42 @@ pub fn write_gif(
     enc.set_repeat(gif::Repeat::Infinite).map_err(|e| e.to_string())?;
     let delay = (100.0 / fps as f32).round() as u16; // в сотых долях секунды
 
-    let mut prev: Option<Vec<u8>> = None;
+    // Пиксель не перерисовываем, если то, что уже видно на экране, отличается
+    // от настоящего цвета не больше чем на NEAR по каждому каналу. Ошибка не
+    // копится (сравниваем с настоящим кадром), статичные места не «кипят»,
+    // а файл заметно меньше.
+    const NEAR: i32 = 8;
+    let close = |idx: u8, px: &[u8; 4]| {
+        let i = idx as usize * 3;
+        (0..3).all(|k| (palette[i + k] as i32 - px[k] as i32).abs() <= NEAR)
+    };
+    // То, что сейчас видно на экране после всех кадров.
+    let mut shown: Option<Vec<u8>> = None;
     for img in &frames {
         let indices: Vec<u8> = img.pixels().map(|p| nq.index_of(&p.0) as u8).collect();
-        let buffer = match &prev {
-            Some(prev) => indices
+        let buffer: Vec<u8> = match &mut shown {
+            Some(shown) => indices
                 .iter()
-                .zip(prev)
-                .map(|(&now, &was)| if now == was { TRANSPARENT } else { now })
+                .zip(img.pixels())
+                .zip(shown.iter_mut())
+                .map(|((&now, px), was)| {
+                    if now == *was || close(*was, &px.0) {
+                        TRANSPARENT
+                    } else {
+                        *was = now;
+                        now
+                    }
+                })
                 .collect(),
-            None => indices.clone(),
+            None => {
+                shown = Some(indices.clone());
+                indices
+            }
         };
         let mut frame = gif::Frame::from_indexed_pixels(w as u16, h as u16, buffer, Some(TRANSPARENT));
         frame.delay = delay;
         frame.dispose = gif::DisposalMethod::Keep;
         enc.write_frame(&frame).map_err(|e| e.to_string())?;
-        prev = Some(indices);
     }
     Ok(frames.len())
 }
