@@ -5,7 +5,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use scene_core::{Action, Step};
 
-use crate::scene::{Actor, BubbleHeight, CameraRig, Layout, SceneAssets};
+use crate::scene::{self, Actor, BubbleHeight, CameraRig, Layout, SceneAssets};
 
 /// Всё, что создано по ходу ролика. При перезапуске удаляется.
 #[derive(Component)]
@@ -48,6 +48,14 @@ pub struct Card {
     pub title: String,
 }
 
+/// Предмет из кучи недоделок.
+#[derive(Component)]
+pub struct PileProp;
+
+/// Подпись предмета из кучи.
+#[derive(Component)]
+pub struct PileLabel;
+
 /// Выбранная карточка.
 #[derive(Component)]
 pub struct Picked;
@@ -66,7 +74,11 @@ pub struct ActionCtx<'w, 's> {
     pub commands: Commands<'w, 's>,
     pub assets: Res<'w, SceneAssets>,
     pub layout: Res<'w, Layout>,
-    pub transforms: Query<'w, 's, &'static Transform, Or<(With<Actor>, With<Card>)>>,
+    pub transforms: Query<'w, 's, &'static Transform, Or<(With<Actor>, With<Card>, With<PileProp>)>>,
+    pub pile: Query<'w, 's, Entity, With<PileProp>>,
+    pub pile_labels: Query<'w, 's, Entity, With<PileLabel>>,
+    pub meshes: ResMut<'w, Assets<Mesh>>,
+    pub materials: ResMut<'w, Assets<StandardMaterial>>,
     pub heights: Query<'w, 's, &'static BubbleHeight>,
     pub rigs: Query<'w, 's, &'static CameraRig>,
     pub cards: Query<'w, 's, (Entity, &'static Card, Has<Picked>)>,
@@ -111,6 +123,12 @@ pub fn start(ctx: &mut ActionCtx, index: usize, step: &Step, now: f32) {
         Action::ShowSceneInScene => scene_in_scene(ctx, now),
         // Жест проигрывает humanoid::animate по прогрессу шага.
         Action::Gesture { .. } => {}
+        Action::SpawnPile { items, at } => {
+            let center = at.map(|(x, y, z)| Vec3::new(x, y, z)).unwrap_or(ctx.layout.pile);
+            spawn_pile(ctx, items, center, now);
+        }
+        Action::PushPile { x, z, duration } => push_pile(ctx, Vec3::new(*x, 0.0, *z), *duration, now),
+        Action::NewIdea { title } => new_idea(ctx, title, actor, now),
     }
 }
 
@@ -183,6 +201,100 @@ fn spawn_card(ctx: &mut ActionCtx, title: &str, pos: Vec3, appear_at: f32) -> En
         FollowWorld { entity: card, offset: Vec3::ZERO, above: false },
     ));
     card
+}
+
+/// Во сколько раз предметы кучи крупнее «настоящего» размера: так их видно
+/// рядом с человечком ростом 1.85 м.
+const PILE_SCALE: f32 = 1.8;
+
+/// Куча недоделок: предметы падают на пол по очереди, над каждым подпись.
+fn spawn_pile(ctx: &mut ActionCtx, items: &[scene_core::PileItem], center: Vec3, now: f32) {
+    let layout = scene_core::props::pile_layout(items.len());
+    for (i, (item, ((x, y, z), yaw))) in items.iter().zip(layout).enumerate() {
+        let to = Transform::from_translation(center + Vec3::new(x, y, z) * PILE_SCALE)
+            .with_rotation(Quat::from_rotation_y(yaw.to_radians()))
+            .with_scale(Vec3::splat(PILE_SCALE));
+        // Падает сверху и «вырастает».
+        let from = to.with_translation(to.translation + Vec3::Y * 0.8).with_scale(Vec3::splat(0.01));
+        let root = ctx
+            .commands
+            .spawn((
+                Spawned,
+                PileProp,
+                from,
+                Visibility::default(),
+                Tween { from, to, start: now + 0.12 * i as f32, duration: 0.35 },
+            ))
+            .id();
+        for part in scene_core::props::prop_parts(item.prop) {
+            let emissive = part.emissive.map(|e| LinearRgba::rgb(e.0, e.1, e.2)).unwrap_or(LinearRgba::BLACK);
+            let mesh = ctx.meshes.add(scene::shape_mesh(part.shape));
+            let mat = ctx.materials.add(StandardMaterial {
+                base_color: scene::srgb(part.color),
+                emissive,
+                perceptual_roughness: 0.8,
+                ..default()
+            });
+            ctx.commands.spawn((Mesh3d(mesh), MeshMaterial3d(mat), scene::object_transform(&part), ChildOf(root)));
+        }
+        let font = text_font(ctx, 13.0);
+        ctx.commands.spawn((
+            Spawned,
+            PileLabel,
+            Text::new(item.title.clone()),
+            font,
+            TextColor(Color::srgb(0.12, 0.1, 0.1)),
+            BackgroundColor(Color::srgba(1.0, 0.97, 0.88, 0.9)),
+            Node {
+                position_type: PositionType::Absolute,
+                padding: UiRect::axes(Val::Px(6.0), Val::Px(2.0)),
+                border_radius: BorderRadius::all(Val::Px(5.0)),
+                ..default()
+            },
+            // Подпись прямо над предметом.
+            FollowWorld {
+                entity: root,
+                offset: Vec3::Y * PILE_SCALE * (scene_core::props::prop_height(item.prop) + 0.04),
+                above: true,
+            },
+        ));
+    }
+}
+
+/// Отодвинуть кучу: предметы съезжают и кувыркаются, подписи исчезают.
+fn push_pile(ctx: &mut ActionCtx, offset: Vec3, duration: f32, now: f32) {
+    for e in &ctx.pile_labels {
+        ctx.commands.entity(e).despawn();
+    }
+    let props: Vec<Entity> = ctx.pile.iter().collect();
+    for (i, e) in props.into_iter().enumerate() {
+        let Ok(&from) = ctx.transforms.get(e) else { continue };
+        let k = i as f32;
+        let jitter = Vec3::new((k * 1.7).sin() * 0.3, 0.0, (k * 2.3).cos() * 0.3);
+        let spin = Quat::from_euler(EulerRot::YXZ, 1.5 + k * 0.7, 0.0, if i % 2 == 0 { 1.2 } else { -0.9 });
+        let mut to = from;
+        to.translation = from.translation + offset + jitter;
+        to.translation.y = 0.12 * PILE_SCALE;
+        to.rotation = spin * from.rotation;
+        ctx.commands.entity(e).insert(Tween { from, to, start: now + 0.05 * k, duration });
+    }
+}
+
+/// Новая идея: светящаяся карточка вылетает от актёра и встаёт в центр.
+fn new_idea(ctx: &mut ActionCtx, title: &str, actor: Option<Entity>, now: f32) {
+    let start = actor
+        .and_then(|e| ctx.transforms.get(e).ok())
+        .map(|t| t.translation)
+        .unwrap_or(ctx.layout.picked);
+    let card = spawn_card(ctx, title, start, now);
+    let from = Transform::from_translation(start).with_scale(Vec3::splat(0.01));
+    let to = Transform::from_translation(ctx.layout.picked).with_scale(CARD_SIZE * 1.2);
+    ctx.commands.entity(card).insert((
+        Picked,
+        MeshMaterial3d(ctx.assets.card_picked.clone()),
+        from,
+        Tween { from, to, start: now, duration: 0.8 },
+    ));
 }
 
 fn pick_card(ctx: &mut ActionCtx, title: &str, now: f32) {

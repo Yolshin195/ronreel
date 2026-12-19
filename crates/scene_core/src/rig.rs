@@ -114,6 +114,8 @@ pub enum GestureKind {
     Celebrate,
     /// Рука у подбородка — думает.
     Think,
+    /// Неловко отодвигает что-то обеими руками в сторону.
+    PushAside,
 }
 
 impl GestureKind {
@@ -125,6 +127,7 @@ impl GestureKind {
             GestureKind::Point => 1.5,
             GestureKind::Celebrate => 1.8,
             GestureKind::Think => 2.0,
+            GestureKind::PushAside => 1.4,
         }
     }
 }
@@ -248,6 +251,16 @@ pub fn gesture(base: &Pose, g: GestureKind, progress: f32, t: f32) -> Pose {
             p.set(Joint::ElbowL, (-95.0, 0.0, 0.0));
             p.set(Joint::Neck, (-10.0, 14.0, 4.0));
         }
+        GestureKind::PushAside => {
+            // Руки вперёд и мах из стороны в сторону, корпус следом.
+            let sweep = 45.0 - 90.0 * (progress.clamp(0.0, 1.0));
+            p.set(Joint::ShoulderL, (-55.0, 0.0, sweep - 10.0));
+            p.set(Joint::ShoulderR, (-55.0, 0.0, sweep + 10.0));
+            p.set(Joint::ElbowL, (-25.0, 0.0, 0.0));
+            p.set(Joint::ElbowR, (-25.0, 0.0, 0.0));
+            p.set(Joint::Spine, (4.0, sweep * 0.4, 0.0));
+            p.set(Joint::Neck, (6.0, -sweep * 0.3, 0.0));
+        }
     }
     base.blend(&p, envelope(progress))
 }
@@ -267,7 +280,7 @@ mod tests {
     #[test]
     fn gestures_start_and_end_at_base() {
         let base = idle(1.0);
-        for g in [GestureKind::Wave, GestureKind::Shrug, GestureKind::Nod, GestureKind::Point, GestureKind::Celebrate, GestureKind::Think] {
+        for g in [GestureKind::Wave, GestureKind::Shrug, GestureKind::Nod, GestureKind::Point, GestureKind::Celebrate, GestureKind::Think, GestureKind::PushAside] {
             assert_eq!(gesture(&base, g, 0.0, 1.0), base, "{g:?} в начале");
             assert_eq!(gesture(&base, g, 1.0, 1.0), base, "{g:?} в конце");
         }

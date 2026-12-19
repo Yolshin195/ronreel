@@ -69,6 +69,8 @@ pub struct Layout {
     pub picked: Vec3,
     /// Где стоит экран «сцены в сцене».
     pub screen: Transform,
+    /// Центр кучи недоделок (`SpawnPile` без `at`).
+    pub pile: Vec3,
 }
 
 impl Layout {
@@ -79,6 +81,7 @@ impl Layout {
                 anchor,
                 picked: Vec3::new(0.0, 2.9, 1.3),
                 screen: Transform::from_xyz(0.0, 4.3, -1.5),
+                pile: Vec3::new(0.5, 0.0, -1.3),
             }
         } else {
             Self {
@@ -87,6 +90,7 @@ impl Layout {
                 picked: anchor + Vec3::new(0.2, 2.75, 0.4),
                 screen: Transform::from_xyz(2.9, 2.0, -2.2)
                     .with_rotation(Quat::from_rotation_y(-0.3)),
+                pile: anchor + Vec3::new(2.0, 0.0, -0.9),
             }
         }
     }
@@ -107,11 +111,11 @@ pub fn v3(v: V3) -> Vec3 {
     Vec3::new(v.0, v.1, v.2)
 }
 
-fn srgb(v: V3) -> Color {
+pub fn srgb(v: V3) -> Color {
     Color::srgb(v.0, v.1, v.2)
 }
 
-fn shape_mesh(shape: Shape) -> Mesh {
+pub fn shape_mesh(shape: Shape) -> Mesh {
     match shape {
         Shape::Box { x, y, z } => Cuboid::new(x, y, z).into(),
         Shape::Sphere { radius } => Sphere::new(radius).mesh().ico(2).unwrap(),
@@ -122,7 +126,7 @@ fn shape_mesh(shape: Shape) -> Mesh {
     }
 }
 
-fn object_transform(o: &Object) -> Transform {
+pub fn object_transform(o: &Object) -> Transform {
     let (rx, ry, rz) = o.rotation;
     Transform::from_translation(v3(o.position))
         .with_rotation(Quat::from_euler(

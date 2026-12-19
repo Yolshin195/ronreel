@@ -90,6 +90,18 @@ pub enum Action {
     PickCard { title: String },
     /// Сцена в сцене: внутри кадра начинает собираться та же сцена.
     ShowSceneInScene,
+    /// Куча недоделанных идей: каждая — предмет с подписью, кучей на полу.
+    /// `at` — центр кучи (без него — место по раскладке кадра).
+    SpawnPile {
+        items: Vec<crate::props::PileItem>,
+        #[serde(default)]
+        at: Option<(f32, f32, f32)>,
+    },
+    /// Сдвинуть всю кучу на (x, z), предметы кувыркаются, подписи гаснут.
+    PushPile { x: f32, z: f32, duration: f32 },
+    /// Новая идея: светящаяся карточка вылетает от актёра (обычно `cube`)
+    /// и встаёт в центр кадра как выбранная.
+    NewIdea { title: String },
     /// Жест актёра со скелетом: `Gesture(name: Wave)`. Без `duration` —
     /// длительность жеста по умолчанию. Во время `Say` человечек и так
     /// жестикулирует сам; `Gesture` нужен для заметного движения.
@@ -108,6 +120,8 @@ impl Action {
             Action::MoveTo { duration, .. } | Action::Zoom { duration, .. } => *duration,
             Action::SpawnCards { .. } | Action::PickCard { .. } | Action::ShowSceneInScene => 0.0,
             Action::Gesture { name, duration } => duration.unwrap_or(name.default_duration()),
+            Action::SpawnPile { .. } | Action::NewIdea { .. } => 0.0,
+            Action::PushPile { duration, .. } => *duration,
         }
     }
 
@@ -123,6 +137,9 @@ impl Action {
             Action::PickCard { .. } => "PickCard",
             Action::ShowSceneInScene => "ShowSceneInScene",
             Action::Gesture { .. } => "Gesture",
+            Action::SpawnPile { .. } => "SpawnPile",
+            Action::PushPile { .. } => "PushPile",
+            Action::NewIdea { .. } => "NewIdea",
         }
     }
 }
@@ -217,7 +234,7 @@ impl Scenario {
                     message: format!("время at = {} должно быть >= 0", step.at),
                 });
             }
-            let long = matches!(step.action, Action::MoveTo { .. } | Action::Zoom { .. })
+            let long = matches!(step.action, Action::MoveTo { .. } | Action::Zoom { .. } | Action::PushPile { .. })
                 || matches!(step.action, Action::Say { duration: Some(_), .. })
                 || matches!(step.action, Action::Gesture { duration: Some(_), .. });
             if long && !(step.action.duration() > 0.0) {
@@ -265,7 +282,9 @@ mod tests {
         assert_eq!(s.actors, vec!["aleksey", "cube"]);
         assert!(s.steps.len() >= 7);
         assert!(s.validate().is_empty(), "{:?}", s.validate());
-        assert!(matches!(s.steps[0].action, Action::Say { .. }));
+        assert!(s.steps.iter().any(|st| matches!(st.action, Action::Say { .. })));
+        assert!(s.steps.iter().any(|st| matches!(st.action, Action::SpawnPile { .. })));
+        assert!(s.steps.iter().any(|st| matches!(st.action, Action::NewIdea { .. })));
     }
 
     #[test]
@@ -366,6 +385,30 @@ mod tests {
         assert_eq!(s.steps[0].action.duration(), crate::rig::GestureKind::Wave.default_duration());
         assert_eq!(s.steps[1].action.duration(), 3.0);
         assert!(s.validate().is_empty());
+    }
+
+    #[test]
+    fn pile_actions_parse() {
+        let s = Scenario::from_ron(
+            r#"Scenario(title: "t", actors: ["a"], steps: [
+                (at: 1.0, actor: "scene", action: SpawnPile(items: [
+                    (title: "Бухгалтерия", prop: Calculator),
+                    (title: "Призрак", prop: Ghost),
+                ])),
+                (at: 2.0, actor: "scene", action: SpawnPile(items: [(title: "x", prop: Crate)], at: (1.0, 0.0, -1.0))),
+                (at: 3.0, actor: "scene", action: PushPile(x: -3.0, z: -1.0, duration: 1.0)),
+                (at: 4.0, actor: "a", action: NewIdea(title: "Генератор сцен")),
+            ])"#,
+        )
+        .unwrap();
+        assert!(s.validate().is_empty(), "{:?}", s.validate());
+        assert_eq!(s.steps[2].action.duration(), 1.0);
+        assert_eq!(s.steps[3].action.duration(), 0.0);
+        let Action::SpawnPile { items, at } = &s.steps[0].action else { panic!() };
+        assert_eq!(items[1].prop, crate::props::PropKind::Ghost);
+        assert_eq!(*at, None);
+        let bad = Scenario::from_ron(r#"Scenario(title: "t", actors: [], steps: [(at: 0.0, actor: "scene", action: PushPile(x: 1.0, z: 0.0, duration: 0.0))])"#).unwrap();
+        assert_eq!(bad.validate().len(), 1);
     }
 
     #[test]
