@@ -1,0 +1,289 @@
+//! Сборка декорации из файла сцены (`assets/scenes/<имя>.ron`):
+//! объекты, свет, камера, актёры. Модель из `assets/models/<имя>.glb`
+//! подставляется, если файл есть; иначе рисуется фигура-заглушка.
+
+use bevy::prelude::*;
+use scene_core::{Format, Object, SceneDef, Shape, V3};
+use std::collections::{HashMap, HashSet};
+
+/// Имя актёра из сценария (`aleksey`, `cube`).
+#[derive(Component)]
+#[allow(dead_code)] // имя пригодится для отладки
+pub struct Actor(pub String);
+
+/// Где актёр стоял в начале — для перезапуска.
+#[derive(Component, Clone, Copy)]
+pub struct InitialTransform(pub Transform);
+
+/// Высота над корнем актёра, где рисовать реплику.
+#[derive(Component, Clone, Copy)]
+pub struct BubbleHeight(pub f32);
+
+/// Камера смотрит на `target` с направления `dir` с расстояния `distance`.
+#[derive(Component)]
+pub struct CameraRig {
+    pub target: Vec3,
+    pub dir: Vec3,
+    pub distance: f32,
+    pub initial_distance: f32,
+    pub initial_target: Vec3,
+}
+
+/// Описание сцены, формат кадра и модели, которых нет в библиотеке.
+#[derive(Resource)]
+pub struct SceneSpec {
+    pub def: SceneDef,
+    pub format: Format,
+    pub missing_models: HashSet<String>,
+}
+
+/// Ресурсы для действий: имя актёра → сущность, шрифт, меши, материалы
+/// карточек и заглушки «сцены в сцене».
+#[derive(Resource)]
+pub struct SceneAssets {
+    pub actors: HashMap<String, Entity>,
+    pub camera: Entity,
+    pub font: Handle<Font>,
+    pub card_mesh: Handle<Mesh>,
+    pub card_material: Handle<StandardMaterial>,
+    pub card_picked: Handle<StandardMaterial>,
+    pub card_dimmed: Handle<StandardMaterial>,
+    pub frame_material: Handle<StandardMaterial>,
+    pub screen_material: Handle<StandardMaterial>,
+    pub cube_mesh: Handle<Mesh>,
+    pub sphere_mesh: Handle<Mesh>,
+    pub capsule_mesh: Handle<Mesh>,
+    pub aleksey_material: Handle<StandardMaterial>,
+    pub skin_material: Handle<StandardMaterial>,
+    pub cube_material: Handle<StandardMaterial>,
+    pub ground_material: Handle<StandardMaterial>,
+}
+
+/// Раскладка действий под формат кадра: в вертикальном кадре карточки
+/// столбиком, в горизонтальном — дугой.
+#[derive(Resource, Clone)]
+pub struct Layout {
+    pub vertical: bool,
+    /// Опорная точка для карточек (где стоит Алексей).
+    pub anchor: Vec3,
+    /// Куда выносится выбранная карточка.
+    pub picked: Vec3,
+    /// Где стоит экран «сцены в сцене».
+    pub screen: Transform,
+}
+
+impl Layout {
+    pub fn new(vertical: bool, anchor: Vec3) -> Self {
+        if vertical {
+            Self {
+                vertical,
+                anchor,
+                picked: Vec3::new(0.0, 2.9, 1.3),
+                screen: Transform::from_xyz(0.0, 4.3, -1.5),
+            }
+        } else {
+            Self {
+                vertical,
+                anchor,
+                picked: anchor + Vec3::new(0.2, 2.75, 0.4),
+                screen: Transform::from_xyz(2.9, 2.0, -2.2)
+                    .with_rotation(Quat::from_rotation_y(-0.3)),
+            }
+        }
+    }
+
+    /// Карточка `i` из `n`.
+    pub fn card_position(&self, i: usize, n: usize) -> Vec3 {
+        if self.vertical {
+            Vec3::new(0.0, 4.9 - 0.75 * i as f32, -1.0)
+        } else {
+            let f = if n <= 1 { 0.5 } else { i as f32 / (n - 1) as f32 };
+            let angle = std::f32::consts::PI * (0.9 - 0.8 * f);
+            self.anchor + Vec3::new(angle.cos() * 2.8, 1.2 + angle.sin() * 1.2, -1.2)
+        }
+    }
+}
+
+pub fn v3(v: V3) -> Vec3 {
+    Vec3::new(v.0, v.1, v.2)
+}
+
+fn srgb(v: V3) -> Color {
+    Color::srgb(v.0, v.1, v.2)
+}
+
+fn shape_mesh(shape: Shape) -> Mesh {
+    match shape {
+        Shape::Box { x, y, z } => Cuboid::new(x, y, z).into(),
+        Shape::Sphere { radius } => Sphere::new(radius).mesh().ico(2).unwrap(),
+        Shape::Capsule { radius, length } => Capsule3d::new(radius, length).into(),
+        Shape::Cylinder { radius, height } => Cylinder::new(radius, height).into(),
+        Shape::Plane { width, depth } => Plane3d::default().mesh().size(width, depth).into(),
+    }
+}
+
+fn object_transform(o: &Object) -> Transform {
+    let (rx, ry, rz) = o.rotation;
+    Transform::from_translation(v3(o.position))
+        .with_rotation(Quat::from_euler(
+            EulerRot::XYZ,
+            rx.to_radians(),
+            ry.to_radians(),
+            rz.to_radians(),
+        ))
+        .with_scale(v3(o.scale))
+}
+
+/// Компоненты для объекта: модель glTF, если она есть в библиотеке,
+/// иначе фигура-заглушка.
+fn spawn_object(
+    parent: &mut ChildSpawnerCommands,
+    o: &Object,
+    spec: &SceneSpec,
+    asset_server: &AssetServer,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+) {
+    let t = object_transform(o);
+    if let Some(model) = o.model.as_ref().filter(|m| !spec.missing_models.contains(*m)) {
+        let path = GltfAssetLabel::Scene(0).from_asset(format!("models/{model}.glb"));
+        parent.spawn((WorldAssetRoot(asset_server.load(path)), t));
+        return;
+    }
+    let emissive = o.emissive.map(|e| LinearRgba::rgb(e.0, e.1, e.2)).unwrap_or(LinearRgba::BLACK);
+    parent.spawn((
+        Mesh3d(meshes.add(shape_mesh(o.shape))),
+        MeshMaterial3d(materials.add(StandardMaterial {
+            base_color: srgb(o.color),
+            emissive,
+            perceptual_roughness: 0.8,
+            ..default()
+        })),
+        t,
+    ));
+}
+
+pub fn setup(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    asset_server: Res<AssetServer>,
+    spec: Res<SceneSpec>,
+) {
+    let def = &spec.def;
+    let format = spec.format;
+
+    // Объекты декорации.
+    commands
+        .spawn((Name::new(format!("scene:{}", def.name)), Transform::default(), Visibility::default()))
+        .with_children(|p| {
+            for o in &def.objects {
+                spawn_object(p, o, &spec, &asset_server, &mut meshes, &mut materials);
+            }
+        });
+
+    // Свет.
+    for light in &def.lights {
+        match *light {
+            scene_core::Light::Directional { illuminance, from, to, shadows } => {
+                commands.spawn((
+                    DirectionalLight { illuminance, shadow_maps_enabled: shadows, ..default() },
+                    Transform::from_translation(v3(from)).looking_at(v3(to), Vec3::Y),
+                ));
+            }
+            scene_core::Light::Point { intensity, position, color } => {
+                commands.spawn((
+                    PointLight { intensity, color: srgb(color), ..default() },
+                    Transform::from_translation(v3(position)),
+                ));
+            }
+        }
+    }
+
+    // Актёры: модель целиком или части-заглушки.
+    let mut actors = HashMap::new();
+    for (name, a) in &def.actors {
+        let t = Transform::from_translation(v3(*a.spawn.get(format)));
+        let mut parts = a.parts.clone();
+        if let Some(model) = a.model.as_ref().filter(|m| !spec.missing_models.contains(*m)) {
+            parts = vec![Object {
+                name: "model".into(),
+                model: Some(model.clone()),
+                shape: Shape::Sphere { radius: 0.5 },
+                color: (1.0, 1.0, 1.0),
+                emissive: None,
+                position: (0.0, 0.0, 0.0),
+                rotation: (0.0, 0.0, 0.0),
+                scale: (1.0, 1.0, 1.0),
+            }];
+        }
+        let e = commands
+            .spawn((
+                Actor(name.clone()),
+                InitialTransform(t),
+                BubbleHeight(a.bubble_height),
+                t,
+                Visibility::default(),
+            ))
+            .with_children(|p| {
+                for o in &parts {
+                    spawn_object(p, o, &spec, &asset_server, &mut meshes, &mut materials);
+                }
+            })
+            .id();
+        actors.insert(name.clone(), e);
+    }
+
+    // Камера.
+    let cam = def.camera.get(format);
+    let (target, dir, distance) = (v3(cam.target), v3(cam.direction).normalize(), cam.distance);
+    let camera = commands
+        .spawn((
+            Camera3d::default(),
+            Transform::from_translation(target + dir * distance).looking_at(target, Vec3::Y),
+            CameraRig { target, dir, distance, initial_distance: distance, initial_target: target },
+        ))
+        .id();
+
+    // Материалы и меши для действий (карточки, «сцена в сцене»).
+    let mut mat = |c: Color, emissive: LinearRgba| {
+        materials.add(StandardMaterial { base_color: c, emissive, perceptual_roughness: 0.8, ..default() })
+    };
+    let card_material = mat(Color::srgb(0.95, 0.93, 0.85), LinearRgba::BLACK);
+    let card_picked = mat(Color::srgb(1.0, 0.9, 0.4), LinearRgba::rgb(2.0, 1.6, 0.4));
+    let card_dimmed = mat(Color::srgb(0.35, 0.35, 0.38), LinearRgba::BLACK);
+    let frame_material = mat(Color::srgb(0.1, 0.1, 0.1), LinearRgba::rgb(0.3, 0.6, 1.5));
+    let screen_material = mat(Color::srgb(0.05, 0.06, 0.1), LinearRgba::BLACK);
+    let aleksey_material = mat(Color::srgb(0.25, 0.4, 0.8), LinearRgba::BLACK);
+    let skin_material = mat(Color::srgb(0.9, 0.75, 0.62), LinearRgba::BLACK);
+    let cube_material = mat(Color::srgb(0.3, 0.95, 0.85), LinearRgba::rgb(0.4, 2.2, 1.9));
+    let ground_material = mat(Color::srgb(0.18, 0.2, 0.26), LinearRgba::BLACK);
+    let cube_mesh = meshes.add(Cuboid::new(1.0, 1.0, 1.0));
+
+    commands.insert_resource(SceneAssets {
+        actors,
+        camera,
+        font: asset_server.load("fonts/DejaVuSans.ttf"),
+        card_mesh: cube_mesh.clone(),
+        card_material,
+        card_picked,
+        card_dimmed,
+        frame_material,
+        screen_material,
+        cube_mesh,
+        sphere_mesh: meshes.add(Sphere::new(0.5).mesh().ico(2).unwrap()),
+        capsule_mesh: meshes.add(Capsule3d::new(0.28, 0.8)),
+        aleksey_material,
+        skin_material,
+        cube_material,
+        ground_material,
+    });
+}
+
+/// Ставит камеру по `CameraRig`.
+pub fn camera_rig(mut q: Query<(&CameraRig, &mut Transform)>) {
+    for (rig, mut t) in &mut q {
+        *t = Transform::from_translation(rig.target + rig.dir * rig.distance)
+            .looking_at(rig.target, Vec3::Y);
+    }
+}

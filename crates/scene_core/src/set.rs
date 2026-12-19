@@ -1,0 +1,379 @@
+//! Описание декорации (сцены) в RON: объекты, актёры, свет, камера.
+//!
+//! Модели делаются один раз (Blender или скриптом) и лежат в
+//! `assets/models/<имя>.glb`. Сцена собирается текстом из этой библиотеки.
+//! Пока модели нет, рисуется фигура-заглушка из `shape`/`parts`.
+
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use crate::scenario::{Format, ValidationError};
+
+/// (x, y, z) или (r, g, b).
+pub type V3 = (f32, f32, f32);
+
+/// Декорация: что стоит на площадке и кто на ней играет.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SceneDef {
+    pub name: String,
+    /// Цвет фона (sRGB 0..1).
+    pub background: V3,
+    /// Яркость рассеянного света.
+    #[serde(default = "default_ambient")]
+    pub ambient: f32,
+    #[serde(default)]
+    pub lights: Vec<Light>,
+    /// Неподвижные объекты: пол, стол, стены.
+    #[serde(default)]
+    pub objects: Vec<Object>,
+    /// Актёры по имени (то же имя, что в `actors` сценария).
+    pub actors: BTreeMap<String, ActorDef>,
+    pub camera: ByFormat<CameraDef>,
+}
+
+fn default_ambient() -> f32 {
+    400.0
+}
+
+/// Значение для вертикального и горизонтального кадра.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ByFormat<T> {
+    pub vertical: T,
+    pub landscape: T,
+}
+
+impl<T> ByFormat<T> {
+    pub fn get(&self, format: Format) -> &T {
+        if format.is_vertical() { &self.vertical } else { &self.landscape }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CameraDef {
+    /// Куда смотрит камера.
+    pub target: V3,
+    /// Направление от цели к камере (нормализуется).
+    pub direction: V3,
+    pub distance: f32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum Light {
+    Directional { illuminance: f32, from: V3, to: V3, #[serde(default)] shadows: bool },
+    Point { intensity: f32, position: V3, #[serde(default = "white")] color: V3 },
+}
+
+fn white() -> V3 {
+    (1.0, 1.0, 1.0)
+}
+
+/// Фигура-примитив.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub enum Shape {
+    Box { x: f32, y: f32, z: f32 },
+    Sphere { radius: f32 },
+    Capsule { radius: f32, length: f32 },
+    Cylinder { radius: f32, height: f32 },
+    Plane { width: f32, depth: f32 },
+}
+
+impl Shape {
+    fn sizes(&self) -> Vec<f32> {
+        match *self {
+            Shape::Box { x, y, z } => vec![x, y, z],
+            Shape::Sphere { radius } => vec![radius],
+            Shape::Capsule { radius, length } => vec![radius, length],
+            Shape::Cylinder { radius, height } => vec![radius, height],
+            Shape::Plane { width, depth } => vec![width, depth],
+        }
+    }
+}
+
+/// Объект сцены или часть актёра.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Object {
+    #[serde(default)]
+    pub name: String,
+    /// Модель из `assets/models/<model>.glb`. Если файла нет — рисуется `shape`.
+    #[serde(default)]
+    pub model: Option<String>,
+    /// Заглушка (или единственный вид, если модели нет).
+    pub shape: Shape,
+    #[serde(default = "white")]
+    pub color: V3,
+    /// Свечение (линейный RGB, можно больше 1).
+    #[serde(default)]
+    pub emissive: Option<V3>,
+    #[serde(default)]
+    pub position: V3,
+    /// Поворот в градусах вокруг X, Y, Z.
+    #[serde(default)]
+    pub rotation: V3,
+    #[serde(default = "one")]
+    pub scale: V3,
+}
+
+fn one() -> V3 {
+    (1.0, 1.0, 1.0)
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ActorDef {
+    /// Где актёр стоит в начале ролика.
+    pub spawn: ByFormat<V3>,
+    /// Высота над точкой актёра, где показывать реплику.
+    #[serde(default = "default_bubble")]
+    pub bubble_height: f32,
+    /// Модель актёра. Если файла нет — рисуется `parts`.
+    #[serde(default)]
+    pub model: Option<String>,
+    /// Части-примитивы (координаты относительно актёра).
+    #[serde(default)]
+    pub parts: Vec<Object>,
+}
+
+fn default_bubble() -> f32 {
+    1.0
+}
+
+/// Имя модели, сцены и т.п. — простое имя файла без пути.
+pub fn is_valid_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '-')
+}
+
+/// Путь к модели в библиотеке.
+pub fn model_path(assets: &Path, model: &str) -> PathBuf {
+    assets.join("models").join(format!("{model}.glb"))
+}
+
+/// Путь к файлу сцены.
+pub fn scene_path(assets: &Path, scene: &str) -> PathBuf {
+    assets.join("scenes").join(format!("{scene}.ron"))
+}
+
+impl SceneDef {
+    pub fn from_ron(text: &str) -> Result<Self, ron::error::SpannedError> {
+        ron::Options::default()
+            .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
+            .from_str(text)
+    }
+
+    pub fn load(path: impl AsRef<Path>) -> Result<Self, String> {
+        let path = path.as_ref();
+        let text = std::fs::read_to_string(path)
+            .map_err(|e| format!("не удалось прочитать {}: {e}", path.display()))?;
+        Self::from_ron(&text).map_err(|e| format!("{}: {e}", path.display()))
+    }
+
+    /// Все объекты и части актёров с именем, где они описаны.
+    fn all_objects(&self) -> impl Iterator<Item = (String, &Object)> {
+        let objects = self.objects.iter().enumerate().map(|(i, o)| (format!("objects[{i}]"), o));
+        let parts = self.actors.iter().flat_map(|(name, a)| {
+            a.parts.iter().enumerate().map(move |(i, o)| (format!("actors.{name}.parts[{i}]"), o))
+        });
+        objects.chain(parts)
+    }
+
+    /// Ссылки на модели: (где, имя модели).
+    pub fn model_refs(&self) -> Vec<(String, String)> {
+        let mut refs: Vec<_> = self
+            .all_objects()
+            .filter_map(|(at, o)| o.model.clone().map(|m| (at, m)))
+            .collect();
+        for (name, a) in &self.actors {
+            if let Some(m) = &a.model {
+                refs.push((format!("actors.{name}"), m.clone()));
+            }
+        }
+        refs
+    }
+
+    /// Модели, которых ещё нет в библиотеке (будут нарисованы заглушки).
+    pub fn missing_models(&self, assets: &Path) -> Vec<String> {
+        let mut missing: Vec<String> = self
+            .model_refs()
+            .into_iter()
+            .map(|(_, m)| m)
+            .filter(|m| is_valid_name(m) && !model_path(assets, m).exists())
+            .collect();
+        missing.sort();
+        missing.dedup();
+        missing
+    }
+
+    /// Ошибки описания: плохие имена моделей, неположительные размеры,
+    /// актёр без модели и без частей, плохая камера.
+    pub fn validate(&self) -> Vec<String> {
+        let mut errors = Vec::new();
+        if !is_valid_name(&self.name) {
+            errors.push(format!("имя сцены «{}»: только буквы, цифры, _ и -", self.name));
+        }
+        for (at, m) in self.model_refs() {
+            if !is_valid_name(&m) {
+                errors.push(format!("{at}: модель «{m}» — нужно имя файла без пути и расширения"));
+            }
+        }
+        for (at, o) in self.all_objects() {
+            if o.shape.sizes().iter().any(|s| !(*s > 0.0)) {
+                errors.push(format!("{at}: размеры фигуры должны быть > 0"));
+            }
+        }
+        for (name, a) in &self.actors {
+            if a.model.is_none() && a.parts.is_empty() {
+                errors.push(format!("actors.{name}: нет ни model, ни parts"));
+            }
+        }
+        for (fmt, cam) in [("vertical", &self.camera.vertical), ("landscape", &self.camera.landscape)] {
+            let (x, y, z) = cam.direction;
+            if !(cam.distance > 0.0) || x * x + y * y + z * z == 0.0 {
+                errors.push(format!("camera.{fmt}: distance > 0 и ненулевое direction"));
+            }
+        }
+        errors
+    }
+}
+
+impl crate::scenario::Scenario {
+    /// Проверка сценария против сцены: все актёры сценария есть в сцене.
+    pub fn validate_with_scene(&self, scene: &SceneDef) -> Vec<ValidationError> {
+        let mut errors = Vec::new();
+        for actor in &self.actors {
+            if !scene.actors.contains_key(actor) {
+                errors.push(ValidationError {
+                    step: 0,
+                    message: format!("актёра «{actor}» нет в сцене «{}»", scene.name),
+                });
+            }
+        }
+        errors
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::scenario::Scenario;
+
+    const OFFICE: &str = include_str!("../../../assets/scenes/office.ron");
+
+    fn minimal(extra_object: &str, actors: &str) -> String {
+        format!(
+            r#"SceneDef(
+                name: "test",
+                background: (0.0, 0.0, 0.0),
+                objects: [{extra_object}],
+                actors: {{ {actors} }},
+                camera: (
+                    vertical: (target: (0.0, 1.0, 0.0), direction: (0.0, 0.0, 1.0), distance: 5.0),
+                    landscape: (target: (0.0, 1.0, 0.0), direction: (0.0, 0.0, 1.0), distance: 5.0),
+                ),
+            )"#
+        )
+    }
+
+    const ACTOR_A: &str = r#""a": (spawn: (vertical: (0.0, 0.0, 0.0), landscape: (1.0, 0.0, 0.0)), parts: [(shape: Sphere(radius: 0.5))])"#;
+
+    #[test]
+    fn office_parses_and_is_valid() {
+        let s = SceneDef::from_ron(OFFICE).expect("office.ron парсится");
+        assert_eq!(s.name, "office");
+        assert!(s.validate().is_empty(), "{:?}", s.validate());
+        assert!(s.actors.contains_key("aleksey") && s.actors.contains_key("cube"));
+        assert!(!s.lights.is_empty());
+    }
+
+    #[test]
+    fn first_scenarios_match_office() {
+        let office = SceneDef::from_ron(OFFICE).unwrap();
+        for text in [
+            include_str!("../../../assets/scenarios/first.ron"),
+            include_str!("../../../assets/scenarios/first_landscape.ron"),
+        ] {
+            let sc = Scenario::from_ron(text).unwrap();
+            assert_eq!(sc.scene, "office");
+            assert!(sc.validate_with_scene(&office).is_empty());
+        }
+    }
+
+    #[test]
+    fn spawn_depends_on_format() {
+        let s = SceneDef::from_ron(&minimal("", ACTOR_A)).unwrap();
+        let a = &s.actors["a"];
+        assert_eq!(*a.spawn.get(Format::Vertical), (0.0, 0.0, 0.0));
+        assert_eq!(*a.spawn.get(Format::Landscape), (1.0, 0.0, 0.0));
+    }
+
+    #[test]
+    fn defaults_are_filled() {
+        let s = SceneDef::from_ron(&minimal("(shape: Box(x: 1.0, y: 1.0, z: 1.0))", ACTOR_A)).unwrap();
+        let o = &s.objects[0];
+        assert_eq!(o.color, (1.0, 1.0, 1.0));
+        assert_eq!(o.scale, (1.0, 1.0, 1.0));
+        assert_eq!(o.model, None);
+        assert_eq!(s.ambient, 400.0);
+        assert!(s.validate().is_empty());
+    }
+
+    #[test]
+    fn bad_model_ref_is_an_error() {
+        let obj = r#"(model: "../secret", shape: Box(x: 1.0, y: 1.0, z: 1.0))"#;
+        let s = SceneDef::from_ron(&minimal(obj, ACTOR_A)).unwrap();
+        let errors = s.validate();
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert!(errors[0].contains("../secret"));
+    }
+
+    #[test]
+    fn missing_model_falls_back_but_is_reported() {
+        let obj = r#"(model: "desk", shape: Box(x: 1.0, y: 1.0, z: 1.0))"#;
+        let s = SceneDef::from_ron(&minimal(obj, ACTOR_A)).unwrap();
+        assert!(s.validate().is_empty());
+        let dir = std::env::temp_dir().join("scene_core_missing_models_test");
+        assert_eq!(s.missing_models(&dir), vec!["desk".to_string()]);
+    }
+
+    #[test]
+    fn existing_model_is_not_missing() {
+        let obj = r#"(model: "chair", shape: Box(x: 1.0, y: 1.0, z: 1.0))"#;
+        let s = SceneDef::from_ron(&minimal(obj, ACTOR_A)).unwrap();
+        let dir = std::env::temp_dir().join(format!("scene_core_models_{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("models")).unwrap();
+        std::fs::write(model_path(&dir, "chair"), b"glb").unwrap();
+        assert!(s.missing_models(&dir).is_empty());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn zero_size_and_empty_actor_are_errors() {
+        let obj = r#"(shape: Sphere(radius: 0.0))"#;
+        let actor = r#""ghost": (spawn: (vertical: (0.0, 0.0, 0.0), landscape: (0.0, 0.0, 0.0)))"#;
+        let errors = SceneDef::from_ron(&minimal(obj, actor)).unwrap().validate();
+        assert_eq!(errors.len(), 2, "{errors:?}");
+    }
+
+    #[test]
+    fn unknown_shape_is_a_parse_error() {
+        let obj = r#"(shape: Torus(radius: 1.0))"#;
+        assert!(SceneDef::from_ron(&minimal(obj, ACTOR_A)).is_err());
+    }
+
+    #[test]
+    fn scenario_actor_missing_from_scene() {
+        let scene = SceneDef::from_ron(&minimal("", ACTOR_A)).unwrap();
+        let sc = Scenario::from_ron(r#"Scenario(title: "t", scene: "test", actors: ["a", "b"], steps: [])"#).unwrap();
+        let errors = sc.validate_with_scene(&scene);
+        assert_eq!(errors.len(), 1);
+        assert!(errors[0].message.contains("«b»"));
+    }
+
+    #[test]
+    fn names_and_paths() {
+        assert!(is_valid_name("office_2"));
+        assert!(!is_valid_name("a/b"));
+        assert!(!is_valid_name(""));
+        assert_eq!(model_path(Path::new("assets"), "desk"), Path::new("assets/models/desk.glb"));
+        assert_eq!(scene_path(Path::new("assets"), "office"), Path::new("assets/scenes/office.ron"));
+    }
+}

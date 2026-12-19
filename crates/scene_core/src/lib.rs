@@ -1,0 +1,12 @@
+//! Ядро конвейера: формат сценария (RON) и timeline.
+//!
+//! Здесь нет Bevy, поэтому всё тестируется без видеокарты:
+//! `cargo test -p scene_core`.
+
+pub mod scenario;
+pub mod set;
+pub mod timeline;
+
+pub use scenario::{Action, Format, Scenario, Step, ValidationError, RESERVED_ACTORS};
+pub use set::{ActorDef, ByFormat, CameraDef, Light, Object, SceneDef, Shape, V3};
+pub use timeline::{ease_in_out, lerp, Timeline};

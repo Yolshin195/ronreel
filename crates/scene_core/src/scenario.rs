@@ -1,0 +1,323 @@
+use serde::{Deserialize, Serialize};
+
+/// Актёры, которые есть в любой сцене и не перечисляются в `actors`.
+pub const RESERVED_ACTORS: &[&str] = &["camera", "scene"];
+
+/// Сценарий ролика: список шагов на шкале времени.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Scenario {
+    pub title: String,
+    /// Формат кадра. По умолчанию вертикальный 1080x1920 (Shorts/Reels).
+    #[serde(default)]
+    pub format: Format,
+    /// Декорация из `assets/scenes/<scene>.ron`.
+    #[serde(default = "default_scene")]
+    pub scene: String,
+    pub actors: Vec<String>,
+    pub steps: Vec<Step>,
+}
+
+fn default_scene() -> String {
+    "office".into()
+}
+
+/// Формат кадра ролика.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum Format {
+    /// 9:16, 1080x1920 — Shorts, Reels, TikTok.
+    #[default]
+    Vertical,
+    /// 16:9, 1920x1080 — обычное видео.
+    Landscape,
+    /// Любой размер в пикселях.
+    Custom { width: u32, height: u32 },
+}
+
+impl Format {
+    /// Размер кадра в пикселях (ширина, высота).
+    pub fn resolution(self) -> (u32, u32) {
+        match self {
+            Format::Vertical => (1080, 1920),
+            Format::Landscape => (1920, 1080),
+            Format::Custom { width, height } => (width, height),
+        }
+    }
+
+    /// Кадр выше, чем шире.
+    pub fn is_vertical(self) -> bool {
+        let (w, h) = self.resolution();
+        h > w
+    }
+}
+
+/// Один шаг: в момент `at` (секунды) актёр `actor` выполняет `action`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Step {
+    pub at: f32,
+    pub actor: String,
+    pub action: Action,
+}
+
+/// Все действия, которые умеет сцена.
+/// Новое действие = новый вариант здесь + обработчик в `scene_app`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum Action {
+    /// Реплика (субтитр). `duration` по умолчанию 3 секунды.
+    Say {
+        text: String,
+        #[serde(default)]
+        duration: Option<f32>,
+    },
+    /// Плавно переместить актёра в точку.
+    MoveTo { x: f32, y: f32, z: f32, duration: f32 },
+    /// Плавно приблизить/отдалить камеру до расстояния `distance`.
+    Zoom { distance: f32, duration: f32 },
+    /// Карточки идей вокруг Алексея.
+    SpawnCards { titles: Vec<String> },
+    /// Выбрать карточку (подсветить и вынести вперёд).
+    PickCard { title: String },
+    /// Сцена в сцене: внутри кадра начинает собираться та же сцена.
+    ShowSceneInScene,
+}
+
+impl Action {
+    /// Длительность действия. `0.0` = мгновенное.
+    pub fn duration(&self) -> f32 {
+        match self {
+            Action::Say { duration, .. } => duration.unwrap_or(Self::DEFAULT_SAY_SECONDS),
+            Action::MoveTo { duration, .. } | Action::Zoom { duration, .. } => *duration,
+            Action::SpawnCards { .. } | Action::PickCard { .. } | Action::ShowSceneInScene => 0.0,
+        }
+    }
+
+    pub const DEFAULT_SAY_SECONDS: f32 = 3.0;
+
+    /// Короткое имя для логов.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Action::Say { .. } => "Say",
+            Action::MoveTo { .. } => "MoveTo",
+            Action::Zoom { .. } => "Zoom",
+            Action::SpawnCards { .. } => "SpawnCards",
+            Action::PickCard { .. } => "PickCard",
+            Action::ShowSceneInScene => "ShowSceneInScene",
+        }
+    }
+}
+
+impl Step {
+    /// Момент окончания шага (для мгновенных совпадает с `at`).
+    pub fn end(&self) -> f32 {
+        self.at + self.action.duration()
+    }
+}
+
+/// Ошибка проверки сценария (сам RON при этом прочитался).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ValidationError {
+    pub step: usize,
+    pub message: String,
+}
+
+impl std::fmt::Display for ValidationError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "шаг {}: {}", self.step, self.message)
+    }
+}
+
+impl Scenario {
+    /// Прочитать сценарий из строки RON.
+    /// Включено `implicit_some`: можно писать `duration: 5.0` вместо `Some(5.0)`.
+    pub fn from_ron(text: &str) -> Result<Self, ron::error::SpannedError> {
+        ron::Options::default()
+            .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
+            .from_str(text)
+    }
+
+    /// Прочитать сценарий из файла.
+    pub fn load(path: impl AsRef<std::path::Path>) -> Result<Self, String> {
+        let path = path.as_ref();
+        let text = std::fs::read_to_string(path)
+            .map_err(|e| format!("не удалось прочитать {}: {e}", path.display()))?;
+        Self::from_ron(&text).map_err(|e| format!("{}: {e}", path.display()))
+    }
+
+    /// Записать сценарий обратно в RON (удобно для генерации).
+    pub fn to_ron(&self) -> String {
+        ron::ser::to_string_pretty(self, ron::ser::PrettyConfig::default())
+            .expect("сценарий всегда сериализуется")
+    }
+
+    /// Проверки, которые не ловит сам формат: неизвестные актёры,
+    /// отрицательное время, неположительная длительность.
+    pub fn validate(&self) -> Vec<ValidationError> {
+        let mut errors = Vec::new();
+        let (w, h) = self.format.resolution();
+        if w == 0 || h == 0 || w > 8192 || h > 8192 {
+            errors.push(ValidationError {
+                step: 0,
+                message: format!("размер кадра {w}x{h} вне 1..8192"),
+            });
+        }
+        if !crate::set::is_valid_name(&self.scene) {
+            errors.push(ValidationError {
+                step: 0,
+                message: format!("scene «{}»: нужно имя файла без пути", self.scene),
+            });
+        }
+        for (i, step) in self.steps.iter().enumerate() {
+            let known = self.actors.iter().any(|a| a == &step.actor)
+                || RESERVED_ACTORS.contains(&step.actor.as_str());
+            if !known {
+                errors.push(ValidationError {
+                    step: i,
+                    message: format!("неизвестный актёр «{}»", step.actor),
+                });
+            }
+            if !(step.at >= 0.0) {
+                errors.push(ValidationError {
+                    step: i,
+                    message: format!("время at = {} должно быть >= 0", step.at),
+                });
+            }
+            let long = matches!(step.action, Action::MoveTo { .. } | Action::Zoom { .. })
+                || matches!(step.action, Action::Say { duration: Some(_), .. });
+            if long && !(step.action.duration() > 0.0) {
+                errors.push(ValidationError {
+                    step: i,
+                    message: format!("{}: duration должна быть > 0", step.action.name()),
+                });
+            }
+        }
+        errors
+    }
+
+    /// Длина ролика: конец самого позднего шага.
+    pub fn length(&self) -> f32 {
+        self.steps.iter().map(Step::end).fold(0.0, f32::max)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FIRST: &str = include_str!("../../../assets/scenarios/first.ron");
+
+    #[test]
+    fn parses_first_scenario() {
+        let s = Scenario::from_ron(FIRST).expect("first.ron парсится");
+        assert_eq!(s.actors, vec!["aleksey", "cube"]);
+        assert!(s.steps.len() >= 7);
+        assert!(s.validate().is_empty(), "{:?}", s.validate());
+        assert!(matches!(s.steps[0].action, Action::Say { .. }));
+    }
+
+    #[test]
+    fn first_scenario_is_vertical() {
+        let s = Scenario::from_ron(FIRST).unwrap();
+        assert_eq!(s.format, Format::Vertical);
+        assert_eq!(s.format.resolution(), (1080, 1920));
+    }
+
+    #[test]
+    fn format_defaults_to_vertical_and_parses_all_variants() {
+        let base = |fmt: &str| {
+            Scenario::from_ron(&format!(r#"Scenario(title: "t", {fmt} actors: [], steps: [])"#)).unwrap()
+        };
+        assert_eq!(base("").format, Format::Vertical);
+        assert_eq!(base("format: Landscape,").format.resolution(), (1920, 1080));
+        assert!(!base("format: Landscape,").format.is_vertical());
+        let custom = base("format: Custom(width: 720, height: 1280),").format;
+        assert_eq!(custom.resolution(), (720, 1280));
+        assert!(custom.is_vertical());
+    }
+
+    #[test]
+    fn landscape_example_parses() {
+        let s = Scenario::from_ron(include_str!("../../../assets/scenarios/first_landscape.ron")).unwrap();
+        assert_eq!(s.format, Format::Landscape);
+        assert!(s.validate().is_empty(), "{:?}", s.validate());
+    }
+
+    #[test]
+    fn validate_rejects_zero_size_frame() {
+        let s = Scenario::from_ron(
+            r#"Scenario(title: "t", format: Custom(width: 0, height: 1920), actors: [], steps: [])"#,
+        )
+        .unwrap();
+        assert_eq!(s.validate().len(), 1);
+    }
+
+    #[test]
+    fn parses_every_action_variant() {
+        let text = r#"Scenario(
+            title: "все действия",
+            actors: ["a"],
+            steps: [
+                (at: 0.0, actor: "a", action: Say(text: "привет")),
+                (at: 0.5, actor: "a", action: Say(text: "долго", duration: 5.0)),
+                (at: 1.0, actor: "a", action: MoveTo(x: 1.0, y: 2.0, z: 3.0, duration: 1.5)),
+                (at: 2.0, actor: "camera", action: Zoom(distance: 8.0, duration: 2.0)),
+                (at: 3.0, actor: "scene", action: SpawnCards(titles: ["x", "y"])),
+                (at: 4.0, actor: "a", action: PickCard(title: "x")),
+                (at: 5.0, actor: "scene", action: ShowSceneInScene),
+            ],
+        )"#;
+        let s = Scenario::from_ron(text).unwrap();
+        assert_eq!(s.steps.len(), 7);
+        assert_eq!(s.steps[0].action.duration(), Action::DEFAULT_SAY_SECONDS);
+        assert_eq!(s.steps[1].action.duration(), 5.0);
+        assert_eq!(
+            s.steps[2].action,
+            Action::MoveTo { x: 1.0, y: 2.0, z: 3.0, duration: 1.5 }
+        );
+        assert_eq!(s.steps[4].action.duration(), 0.0);
+        assert_eq!(s.steps[6].action, Action::ShowSceneInScene);
+        assert!(s.validate().is_empty());
+    }
+
+    #[test]
+    fn unknown_action_is_a_parse_error() {
+        let text = r#"Scenario(title: "t", actors: [], steps: [
+            (at: 0.0, actor: "scene", action: Dance(speed: 1.0)),
+        ])"#;
+        let err = Scenario::from_ron(text).unwrap_err();
+        assert!(err.to_string().contains("Dance"), "{err}");
+    }
+
+    #[test]
+    fn missing_field_is_a_parse_error() {
+        let text = r#"Scenario(title: "t", actors: ["a"], steps: [
+            (at: 0.0, actor: "a", action: MoveTo(x: 1.0, y: 1.0, z: 1.0)),
+        ])"#;
+        assert!(Scenario::from_ron(text).is_err());
+    }
+
+    #[test]
+    fn validate_finds_unknown_actor_and_bad_numbers() {
+        let text = r#"Scenario(title: "t", actors: ["a"], steps: [
+            (at: -1.0, actor: "ghost", action: Zoom(distance: 3.0, duration: 0.0)),
+        ])"#;
+        let s = Scenario::from_ron(text).unwrap();
+        let errors = s.validate();
+        assert_eq!(errors.len(), 3, "{errors:?}");
+        assert!(errors[0].message.contains("ghost"));
+    }
+
+    #[test]
+    fn round_trip_through_ron() {
+        let s = Scenario::from_ron(FIRST).unwrap();
+        let again = Scenario::from_ron(&s.to_ron()).unwrap();
+        assert_eq!(s, again);
+    }
+
+    #[test]
+    fn length_is_latest_end() {
+        let text = r#"Scenario(title: "t", actors: ["a"], steps: [
+            (at: 1.0, actor: "a", action: MoveTo(x: 0.0, y: 0.0, z: 0.0, duration: 4.0)),
+            (at: 3.0, actor: "scene", action: ShowSceneInScene),
+        ])"#;
+        assert_eq!(Scenario::from_ron(text).unwrap().length(), 5.0);
+    }
+}

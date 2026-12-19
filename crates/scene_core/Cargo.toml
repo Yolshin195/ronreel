@@ -1,0 +1,9 @@
+[package]
+name = "scene_core"
+version.workspace = true
+edition.workspace = true
+description = "Сценарий ролика (RON) и timeline без зависимости от Bevy"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+ron = "0.12"

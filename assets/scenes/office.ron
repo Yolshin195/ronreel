@@ -1,0 +1,43 @@
+// Декорация «office»: площадка, свет, камера и актёры.
+// Модели берутся из assets/models/<model>.glb. Пока файла нет,
+// рисуются фигуры из shape/parts, поэтому сцена работает и без моделей.
+SceneDef(
+    name: "office",
+    background: (0.08, 0.09, 0.13),
+    ambient: 400.0,
+    lights: [
+        Directional(illuminance: 6000.0, from: (4.0, 8.0, 5.0), to: (0.0, 0.0, 0.0), shadows: true),
+    ],
+    objects: [
+        (name: "floor", shape: Plane(width: 30.0, depth: 30.0), color: (0.18, 0.2, 0.26)),
+    ],
+    actors: {
+        // Алексей: заглушка из капсулы и головы.
+        "aleksey": (
+            spawn: (vertical: (-0.6, 0.0, 0.3), landscape: (-1.2, 0.0, 0.0)),
+            bubble_height: 2.1,
+            model: "aleksey",
+            parts: [
+                (name: "body", shape: Capsule(radius: 0.28, length: 0.8), color: (0.25, 0.4, 0.8), position: (0.0, 0.7, 0.0)),
+                (name: "head", shape: Sphere(radius: 0.25), color: (0.9, 0.75, 0.62), position: (0.0, 1.55, 0.0)),
+            ],
+        ),
+        // Собеседник: оригинальный светящийся бирюзовый куб с глазами.
+        "cube": (
+            spawn: (vertical: (2.5, 5.5, -2.0), landscape: (4.5, 3.5, -2.0)),
+            bubble_height: 0.6,
+            model: "glow_cube",
+            parts: [
+                (name: "body", shape: Box(x: 0.6, y: 0.6, z: 0.6), color: (0.3, 0.95, 0.85), emissive: (0.4, 2.2, 1.9)),
+                (name: "eye_l", shape: Sphere(radius: 0.07), emissive: (1.0, 1.0, 1.0), position: (-0.12, 0.08, 0.3)),
+                (name: "eye_r", shape: Sphere(radius: 0.07), emissive: (1.0, 1.0, 1.0), position: (0.12, 0.08, 0.3)),
+                (name: "pupil_l", shape: Sphere(radius: 0.03), color: (0.0, 0.0, 0.0), position: (-0.12, 0.08, 0.36)),
+                (name: "pupil_r", shape: Sphere(radius: 0.03), color: (0.0, 0.0, 0.0), position: (0.12, 0.08, 0.36)),
+            ],
+        ),
+    },
+    camera: (
+        vertical: (target: (0.0, 2.3, 0.0), direction: (0.0, 0.2, 1.0), distance: 7.5),
+        landscape: (target: (0.0, 1.3, 0.0), direction: (0.0, 0.3, 1.0), distance: 6.0),
+    ),
+)
