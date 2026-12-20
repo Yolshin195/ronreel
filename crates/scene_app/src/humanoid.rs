@@ -1,5 +1,8 @@
-//! Блочный человечек со скелетом: строится кодом из коробок на суставах
-//! (без Blender) и двигается по позам из `scene_core::rig`.
+//! Человечек со скелетом, который двигается по позам из `scene_core::rig`.
+//! Если в библиотеке есть модель актёра (`assets/models/<model>.glb`) со
+//! скелетом, кости которого названы как суставы (`spine`, `neck`,
+//! `shoulder_l`, ...), двигается она. Иначе человечек строится кодом из
+//! коробок на суставах.
 //!
 //! - стоит и дышит;
 //! - во время своей реплики `Say` жестикулирует сам;
@@ -22,9 +25,26 @@ pub struct RigJoint;
 #[derive(Component)]
 pub struct Rigged {
     joints: HashMap<Joint, Entity>,
+    /// Для костей модели: повороты покоя (у блочного человечка пусто).
+    rest: HashMap<Joint, BoneRest>,
     last_pos: Option<Vec3>,
     walk_phase: f32,
     walk_weight: f32,
+}
+
+/// Поворот кости в покое и её родителя, в осях актёра. Поза из движка
+/// задана в осях актёра, поэтому локальный поворот кости:
+/// `родитель⁻¹ · поза · кость`.
+struct BoneRest {
+    parent: Quat,
+    own: Quat,
+}
+
+/// Модель актёра со скелетом загружается; когда кости появятся в мире,
+/// [`bind_skins`] привяжет к ним позы и части из `parts`.
+#[derive(Component)]
+pub struct PendingSkin {
+    pub parts: Vec<Object>,
 }
 
 fn deg(e: rig::Euler) -> Quat {
@@ -127,7 +147,7 @@ pub fn spawn_humanoid(
 
 /// Добавляет к актёру со скелетом компонент `Rigged`.
 pub fn rigged(joints: HashMap<Joint, Entity>) -> Rigged {
-    Rigged { joints, last_pos: None, walk_phase: 0.0, walk_weight: 0.0 }
+    Rigged { joints, rest: HashMap::new(), last_pos: None, walk_phase: 0.0, walk_weight: 0.0 }
 }
 
 /// Куда крепить часть актёра: к суставу из `attach` или к корню.
@@ -189,8 +209,75 @@ pub fn animate(
 
         for (joint, entity) in &rig.joints {
             if let Ok(mut jt) = joints.get_mut(*entity) {
-                jt.rotation = deg(pose.get(*joint));
+                let q = deg(pose.get(*joint));
+                jt.rotation = match rig.rest.get(joint) {
+                    Some(r) => r.parent.inverse() * q * r.own,
+                    None => q,
+                };
             }
         }
+    }
+}
+
+/// Находит кости модели по именам суставов и привязывает к ним позы.
+/// Части из `parts` с `attach` крепятся к костям в осях актёра.
+#[allow(clippy::too_many_arguments)]
+pub fn bind_skins(
+    mut commands: Commands,
+    actors: Query<(Entity, &PendingSkin)>,
+    children: Query<&Children>,
+    names: Query<&Name>,
+    parents: Query<&ChildOf>,
+    transforms: Query<&Transform>,
+    spec: Res<crate::scene::SceneSpec>,
+    server: Res<AssetServer>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    for (actor, pending) in &actors {
+        let mut found: HashMap<Joint, Entity> = HashMap::new();
+        for d in children.iter_descendants(actor) {
+            if let Some(j) = names.get(d).ok().and_then(|n| Joint::from_name(n.as_str())) {
+                found.insert(j, d);
+            }
+        }
+        if found.len() < Joint::ALL.len() {
+            continue;
+        }
+        // Поворот узла в осях актёра: произведение локальных поворотов от
+        // актёра вниз по иерархии.
+        let global = |mut e: Entity| {
+            let mut q = Quat::IDENTITY;
+            while e != actor {
+                q = transforms.get(e).map(|t| t.rotation).unwrap_or_default() * q;
+                match parents.get(e) {
+                    Ok(p) => e = p.parent(),
+                    Err(_) => break,
+                }
+            }
+            q
+        };
+        let mut rest = HashMap::new();
+        for (j, e) in &found {
+            let own = global(*e);
+            let local = transforms.get(*e).map(|t| t.rotation).unwrap_or_default();
+            rest.insert(*j, BoneRest { parent: own * local.inverse(), own });
+            commands.entity(*e).insert(RigJoint);
+        }
+        for o in &pending.parts {
+            let joint = o.attach.as_deref().and_then(Joint::from_name);
+            let parent = match joint.and_then(|j| found.get(&j).map(|e| (j, *e))) {
+                // Рамка с осями актёра в точке кости: смещения части — как
+                // у блочного человечка, вверх — это вверх.
+                Some((j, bone)) => commands
+                    .spawn((Transform::from_rotation(rest[&j].own.inverse()), Visibility::default(), ChildOf(bone)))
+                    .id(),
+                None => actor,
+            };
+            crate::scene::spawn_object(&mut commands, parent, o, &spec, &server, &mut meshes, &mut materials);
+        }
+        let mut rigged = rigged(found);
+        rigged.rest = rest;
+        commands.entity(actor).insert(rigged).remove::<PendingSkin>();
     }
 }

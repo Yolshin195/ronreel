@@ -27,7 +27,7 @@ impl Plugin for ScenarioPlugin {
                 controls,
                 tick,
                 (apply_step_tweens, apply_zoom, apply_tweens, despawn_finished_bubbles),
-                (crate::humanoid::animate, crate::alive::animate, crate::alive::pop_in),
+                (crate::humanoid::bind_skins, crate::humanoid::animate, crate::alive::animate, crate::alive::pop_in).chain(),
                 scene::camera_rig,
                 (follow_world, update_hud),
             )

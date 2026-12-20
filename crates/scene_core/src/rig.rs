@@ -180,8 +180,8 @@ pub fn idle(t: f32) -> Pose {
     let mut p = Pose([(0.0, 0.0, 0.0); 10]);
     p.set(Joint::Spine, (1.5 * s(t * 1.6), 0.0, 0.0));
     p.set(Joint::Neck, (0.0, 4.0 * s(t * 0.5), 0.0));
-    p.set(Joint::ShoulderL, (0.0, 0.0, -6.0 + 2.0 * s(t * 1.1)));
-    p.set(Joint::ShoulderR, (0.0, 0.0, 6.0 - 2.0 * s(t * 1.1)));
+    p.set(Joint::ShoulderL, (0.0, 0.0, -3.0 + 2.0 * s(t * 1.1)));
+    p.set(Joint::ShoulderR, (0.0, 0.0, 3.0 - 2.0 * s(t * 1.1)));
     p.set(Joint::ElbowL, (-8.0, 0.0, 0.0));
     p.set(Joint::ElbowR, (-8.0, 0.0, 0.0));
     p
@@ -229,8 +229,10 @@ pub fn gesture(base: &Pose, g: GestureKind, progress: f32, t: f32) -> Pose {
     let mut p = *base;
     match g {
         GestureKind::Wave => {
-            p.set(Joint::ShoulderR, (-10.0, 0.0, 150.0));
-            p.set(Joint::ElbowR, (0.0, 0.0, 25.0 * s(t * 11.0)));
+            // Плечо в сторону-вверх, предплечье вверх и машет: ладонь рядом
+            // с головой, а не в ней (голова у персонажа крупная).
+            p.set(Joint::ShoulderR, (-10.0, 0.0, 110.0));
+            p.set(Joint::ElbowR, (0.0, 0.0, 45.0 + 22.0 * s(t * 11.0)));
             p.set(Joint::Neck, (0.0, 8.0, -6.0));
         }
         GestureKind::Shrug => {
@@ -247,21 +249,22 @@ pub fn gesture(base: &Pose, g: GestureKind, progress: f32, t: f32) -> Pose {
         }
         GestureKind::Point => {
             // Правой рукой вверх и в сторону (туда в кадре появляются карточки).
-            p.set(Joint::ShoulderR, (-35.0, 0.0, 125.0));
+            p.set(Joint::ShoulderR, (-35.0, 0.0, 110.0));
             p.set(Joint::ElbowR, (0.0, 0.0, 8.0));
             p.set(Joint::Neck, (-10.0, 18.0, 0.0));
         }
         GestureKind::Celebrate => {
             let w = 10.0 * s(t * 8.0);
-            p.set(Joint::ShoulderL, (0.0, 0.0, -160.0 + w));
-            p.set(Joint::ShoulderR, (0.0, 0.0, 160.0 - w));
-            p.set(Joint::ElbowL, (0.0, 0.0, -15.0));
-            p.set(Joint::ElbowR, (0.0, 0.0, 15.0));
+            // Руки вверх буквой V, мимо крупной головы.
+            p.set(Joint::ShoulderL, (0.0, 0.0, -135.0 + w));
+            p.set(Joint::ShoulderR, (0.0, 0.0, 135.0 - w));
+            p.set(Joint::ElbowL, (0.0, 0.0, 10.0));
+            p.set(Joint::ElbowR, (0.0, 0.0, -10.0));
             p.set(Joint::Neck, (-12.0, 0.0, 0.0));
         }
         GestureKind::Think => {
-            p.set(Joint::ShoulderR, (-35.0, 0.0, 18.0));
-            p.set(Joint::ElbowR, (-135.0, 0.0, 0.0));
+            p.set(Joint::ShoulderR, (-45.0, 0.0, 10.0));
+            p.set(Joint::ElbowR, (-115.0, 0.0, 0.0));
             p.set(Joint::ShoulderL, (-30.0, 0.0, -12.0));
             p.set(Joint::ElbowL, (-95.0, 0.0, 0.0));
             p.set(Joint::Neck, (-10.0, 14.0, 4.0));
@@ -305,7 +308,7 @@ mod tests {
     fn wave_raises_right_arm() {
         let base = idle(0.0);
         let p = gesture(&base, GestureKind::Wave, 0.5, 0.0);
-        assert!(p.get(Joint::ShoulderR).2 > 140.0);
+        assert!(p.get(Joint::ShoulderR).2 > 100.0);
         assert_eq!(p.get(Joint::ShoulderL), base.get(Joint::ShoulderL));
     }
 

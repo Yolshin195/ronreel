@@ -140,7 +140,7 @@ pub fn object_transform(o: &Object) -> Transform {
 
 /// Компоненты для объекта: модель glTF, если она есть в библиотеке,
 /// иначе фигура-заглушка.
-fn spawn_object(
+pub fn spawn_object(
     commands: &mut Commands,
     parent: Entity,
     o: &Object,
@@ -221,7 +221,11 @@ pub fn setup(
             ))
             .id();
         let model = a.model.as_ref().filter(|m| !spec.missing_models.contains(*m));
-        if let Some(model) = model {
+        if let (Some(model), Some(_)) = (model, &a.rig) {
+            // Модель со скелетом: позы движка двигают её кости (humanoid.rs).
+            crate::models::spawn_model(&mut commands, &asset_server, e, model, None);
+            commands.entity(e).insert(crate::humanoid::PendingSkin { parts: a.parts.clone() });
+        } else if let Some(model) = model {
             // Готовая модель из библиотеки заменяет скелет и части.
             let o = Object {
                 name: "model".into(),

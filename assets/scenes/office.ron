@@ -51,7 +51,7 @@ SceneDef(
         // Алексей.
         "aleksey": (
             spawn: (vertical: (-0.6, 0.0, 0.3), landscape: (-1.2, 0.0, 0.0)),
-            bubble_height: 2.1,
+            bubble_height: 1.95,
             model: "aleksey",
             // Блочный человечек со скелетом: жестикулирует, кивает, ходит.
             rig: Humanoid(shirt: "#3F66C8", pants: (0.2, 0.22, 0.3), hair: (0.3, 0.2, 0.12)),
