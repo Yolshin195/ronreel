@@ -84,7 +84,38 @@ pub struct ActionCtx<'w, 's> {
     pub cards: Query<'w, 's, (Entity, &'static Card, Has<Picked>)>,
     pub server: Res<'w, AssetServer>,
     pub library: Res<'w, crate::models::ModelLibrary>,
+    pub stances: Query<'w, 's, &'static crate::humanoid::Stance>,
+    pub rigged: Query<'w, 's, (), With<crate::humanoid::Rigged>>,
+    pub nav: Res<'w, crate::scene::Nav>,
+    pub spec: Res<'w, crate::scene::SceneSpec>,
 }
+
+/// Путь `Path`: точки ломаной, позиция — по прогрессу шага.
+#[derive(Component)]
+pub struct PathTween {
+    pub step: usize,
+    pub points: Vec<Vec3>,
+}
+
+/// Посадка и вставание: плавный переход точки актёра.
+#[derive(Component)]
+pub struct SeatTween {
+    pub from: Vec3,
+    pub to: Vec3,
+    pub start: f32,
+    pub duration: f32,
+}
+
+/// Камера: новый кадр (сразу или плавно за шаг `step`).
+#[derive(Component)]
+pub struct ShotTween {
+    pub step: Option<usize>,
+    pub from: (Vec3, Vec3, f32, f32),
+    pub to: (Vec3, Vec3, f32, f32),
+}
+
+/// Сидящий куб: центр над точкой сиденья.
+const CUBE_SEAT_LIFT: f32 = 0.78;
 
 /// Запустить шаг `index` в момент сцены `now`.
 pub fn start(ctx: &mut ActionCtx, index: usize, step: &Step, now: f32) {
@@ -131,7 +162,96 @@ pub fn start(ctx: &mut ActionCtx, index: usize, step: &Step, now: f32) {
         }
         Action::PushPile { x, z, duration } => push_pile(ctx, Vec3::new(*x, 0.0, *z), *duration, now),
         Action::NewIdea { title } => new_idea(ctx, title, actor, now),
+        Action::Path { points, .. } => {
+            if let Some(e) = actor {
+                let points = points.iter().map(|p| Vec3::new(p.0, p.1, p.2)).collect();
+                ctx.commands.entity(e).remove::<(SeatTween, StepTween)>().insert(PathTween { step: index, points });
+            }
+        }
+        Action::Sit { seat } => sit(ctx, actor, seat, now),
+        Action::Stand => stand(ctx, actor, now),
+        Action::Face { yaw } => {
+            if let Some(e) = actor {
+                if let Ok(st) = ctx.stances.get(e) {
+                    let mut st = st.clone();
+                    st.yaw = yaw.to_radians();
+                    ctx.commands.entity(e).insert(st);
+                }
+            }
+        }
+        Action::Mood { mood } => {
+            if let Some(e) = actor {
+                ctx.commands.entity(e).insert(crate::humanoid::ActorMood(*mood));
+            }
+        }
+        Action::Cut { view } => {
+            let views = &ctx.spec.def.views;
+            match views.get(view) {
+                Some(v) => {
+                    let c = v.get(ctx.spec.format);
+                    let to = (scene::v3(c.target), scene::v3(c.direction).normalize(), c.distance, c.fov.unwrap_or(45.0));
+                    let camera = ctx.assets.camera;
+                    ctx.commands.entity(camera).remove::<(ZoomTween, StepTween)>().insert(ShotTween { step: None, from: to, to });
+                }
+                None => warn!("Cut: нет точки съёмки «{view}»"),
+            }
+        }
+        Action::Shot { target, direction, distance, fov, .. } => {
+            let camera = ctx.assets.camera;
+            if let Ok(rig) = ctx.rigs.get(camera) {
+                let from = (rig.target, rig.dir, rig.distance, f32::NAN);
+                let to = (scene::v3(*target), scene::v3(*direction).normalize(), *distance, fov.unwrap_or(f32::NAN));
+                ctx.commands.entity(camera).remove::<(ZoomTween, StepTween)>().insert(ShotTween { step: Some(index), from, to });
+            }
+        }
+        Action::Follow { actor: who } => {
+            let target = who.as_ref().and_then(|n| ctx.assets.actors.get(n).copied());
+            ctx.commands
+                .entity(ctx.assets.camera)
+                .remove::<(ZoomTween, StepTween, ShotTween)>()
+                .insert(crate::scene::FollowRequest(target));
+        }
+        Action::WalkTo { .. } | Action::LookAt { .. } => {
+            warn!("{}: команду должен был разобрать режиссёр", step.action.name());
+        }
     }
+}
+
+fn sit(ctx: &mut ActionCtx, actor: Option<Entity>, seat: &str, now: f32) {
+    let Some(e) = actor else { return };
+    let Some(s) = ctx.nav.0.seats.get(seat).cloned() else {
+        warn!("Sit: нет места «{seat}»");
+        return;
+    };
+    let rigged = ctx.rigged.get(e).is_ok();
+    let from = ctx.transforms.get(e).map(|t| t.translation).unwrap_or_default();
+    let mut to = Vec3::new(s.at.0, s.at.1, s.at.2);
+    if !rigged {
+        to.y += CUBE_SEAT_LIFT;
+    }
+    let mut st = ctx.stances.get(e).cloned().unwrap_or_default();
+    st.sit = rigged;
+    st.seat = Some(seat.to_string());
+    st.yaw = s.yaw.to_radians();
+    ctx.commands.entity(e).remove::<PathTween>().insert((
+        st,
+        SeatTween { from, to, start: now, duration: Action::SEAT_SECONDS },
+    ));
+}
+
+fn stand(ctx: &mut ActionCtx, actor: Option<Entity>, now: f32) {
+    let Some(e) = actor else { return };
+    let mut st = ctx.stances.get(e).cloned().unwrap_or_default();
+    let Some(seat) = st.seat.take().and_then(|s| ctx.nav.0.seats.get(&s).cloned()) else {
+        st.sit = false;
+        ctx.commands.entity(e).insert(st);
+        return;
+    };
+    st.sit = false;
+    let from = ctx.transforms.get(e).map(|t| t.translation).unwrap_or_default();
+    let y = ctx.nav.0.floor(seat.stand) + st.hover;
+    let to = Vec3::new(seat.stand.0, y, seat.stand.1);
+    ctx.commands.entity(e).insert((st, SeatTween { from, to, start: now, duration: Action::SEAT_SECONDS }));
 }
 
 fn text_font(ctx: &ActionCtx, size: f32) -> TextFont {

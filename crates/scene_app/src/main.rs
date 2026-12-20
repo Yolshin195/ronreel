@@ -8,12 +8,15 @@ mod alive;
 mod frame;
 mod gif;
 mod humanoid;
+mod live;
+mod mcp;
 mod models;
 mod outline;
 mod look;
 mod record;
 mod player;
 mod scene;
+mod script;
 mod shots;
 mod sky;
 
@@ -26,18 +29,64 @@ fn assets_dir() -> String {
         .unwrap_or_else(|_| concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets").to_string())
 }
 
+/// Параметры запуска: сценарий или живой режим `--play [сцена]`.
+struct Args {
+    scenario: Option<String>,
+    play: Option<String>,
+    player: Option<String>,
+    vertical: bool,
+    mcp_port: Option<u16>,
+    script: Option<String>,
+}
+
+fn parse_args() -> Args {
+    let mut a = Args { scenario: None, play: None, player: None, vertical: false, mcp_port: Some(8765), script: None };
+    if let Some(p) = std::env::var("SCENE_MCP_PORT").ok().and_then(|p| p.parse().ok()) {
+        a.mcp_port = Some(p);
+    }
+    let mut it = std::env::args().skip(1).peekable();
+    while let Some(x) = it.next() {
+        match x.as_str() {
+            "--play" => {
+                let scene = match it.peek() {
+                    Some(n) if !n.starts_with("--") => it.next().unwrap(),
+                    _ => "camper".to_string(),
+                };
+                a.play = Some(scene);
+            }
+            "--player" => a.player = it.next(),
+            "--vertical" => a.vertical = true,
+            "--port" => a.mcp_port = it.next().and_then(|p| p.parse().ok()),
+            "--no-mcp" => a.mcp_port = None,
+            "--script" => a.script = it.next(),
+            _ => a.scenario = Some(x),
+        }
+    }
+    a
+}
+
 fn main() {
     let assets = assets_dir();
-    let scenario_path = std::env::args()
-        .nth(1)
-        .unwrap_or_else(|| format!("{assets}/scenarios/first.ron"));
+    let args = parse_args();
+    let scenario_path = args.scenario.clone().unwrap_or_else(|| format!("{assets}/scenarios/first.ron"));
 
-    let scenario = match scene_core::Scenario::load(&scenario_path) {
-        Ok(s) => s,
-        Err(e) => {
-            eprintln!("ошибка сценария: {e}");
-            std::process::exit(1);
-        }
+    let scenario = match &args.play {
+        // Живой режим: пустой сценарий, команды приходят на ходу.
+        Some(scene) => scene_core::Scenario {
+            title: format!("Прогулка: {scene}"),
+            format: if args.vertical { scene_core::Format::Vertical } else { scene_core::Format::Landscape },
+            scene: scene.clone(),
+            cover: None,
+            actors: vec![],
+            steps: vec![],
+        },
+        None => match scene_core::Scenario::load(&scenario_path) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("ошибка сценария: {e}");
+                std::process::exit(1);
+            }
+        },
     };
     let assets_path = std::path::PathBuf::from(&assets);
     let scene_file = scene_core::set::scene_path(&assets_path, &scenario.scene);
@@ -48,6 +97,20 @@ fn main() {
             std::process::exit(1);
         }
     };
+    // Команды высокого уровня (WalkTo, Sit, LookAt) — в пути и посадки,
+    // тем же режиссёром, что в живом режиме.
+    let mut scenario = scenario;
+    if args.play.is_some() {
+        scenario.actors = scene_def.actors.keys().cloned().collect();
+    } else {
+        scenario = match scene_core::director::Director::expand(&scenario, &scene_def) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("ошибка: {e}");
+                std::process::exit(2);
+            }
+        };
+    }
     let mut errors: Vec<String> = scenario.validate().iter().map(|e| e.to_string()).collect();
     errors.extend(scene_def.validate());
     errors.extend(scenario.validate_with_scene(&scene_def).iter().map(|e| e.message.clone()));
@@ -98,6 +161,46 @@ fn main() {
         let mut r = bevy::window::WindowResolution::default();
         r.set(w, h);
         r
+    };
+
+    // Живой режим: игрок, режиссёр, MCP-сервер.
+    let (live, inbox) = match &args.play {
+        Some(_) => {
+            let director = scene_core::director::Director::new(&scene_def, scenario.format);
+            let player = args
+                .player
+                .clone()
+                .or_else(|| scene_def.actors.iter().find(|(_, a)| a.rig.is_some()).map(|(n, _)| n.clone()))
+                .or_else(|| scene_def.actors.keys().next().cloned())
+                .unwrap_or_default();
+            let (tx, rx) = std::sync::mpsc::channel();
+            // Скрипт Rhai при запуске (например, сценка для стрима).
+            if let Some(path) = &args.script {
+                match std::fs::read_to_string(path) {
+                    Ok(code) => {
+                        let bridge = mcp::Bridge { tx: tx.clone() };
+                        std::thread::spawn(move || {
+                            // дать окну открыться и моделям загрузиться
+                            std::thread::sleep(std::time::Duration::from_secs(4));
+                            script::Scripts::default().run(bridge, code, std::time::Duration::ZERO);
+                        });
+                    }
+                    Err(e) => eprintln!("скрипт {path}: {e}"),
+                }
+            }
+            let url = args.mcp_port.and_then(|port| match mcp::start(mcp::Bridge { tx }, port) {
+                Ok(u) => {
+                    println!("MCP-сервер: {u}");
+                    Some(u)
+                }
+                Err(e) => {
+                    eprintln!("{e}");
+                    None
+                }
+            });
+            (Some(live::Live::new(director, player, url)), Some(live::Inbox(std::sync::Mutex::new(rx))))
+        }
+        None => (None, None),
     };
 
     let mut app = App::new();
@@ -165,6 +268,12 @@ fn main() {
         .add_systems(PostUpdate, outline::add_outlines)
         .add_systems(PostUpdate, sky::follow_camera.before(TransformSystems::Propagate))
         .add_systems(PostUpdate, (shots::take_shots, record::record))
-        .add_systems(First, (frame::fit_to_monitor, frame::lock_aspect, frame::letterbox).chain())
-        .run();
+        .add_systems(First, (frame::fit_to_monitor, frame::lock_aspect, frame::letterbox).chain());
+    if let Some(live) = live {
+        app.insert_resource(live).add_plugins(live::LivePlugin);
+        if let Some(inbox) = inbox {
+            app.insert_resource(inbox);
+        }
+    }
+    app.run();
 }

@@ -35,6 +35,9 @@ pub struct SceneDef {
     /// выбрать переменной окружения SCENE_VIEW.
     #[serde(default)]
     pub views: BTreeMap<String, ByFormat<CameraDef>>,
+    /// Разметка для ходьбы: где можно ходить, стены, места, точки.
+    #[serde(default)]
+    pub nav: Option<crate::nav::NavDef>,
     /// Вид кадра: палитра, свет, постобработка. Пустой — «студийный» по умолчанию.
     #[serde(default)]
     pub look: crate::look::Look,

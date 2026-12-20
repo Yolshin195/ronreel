@@ -367,6 +367,89 @@ sh tools/models/build.sh location_river   # ~4.5 мин
 на фоне неба давало чёрные пятна. Для отладки есть
 `SCENE_DEBUG_HIDE=blend` (спрятать стекло) и `SCENE_DEBUG_HIDE=unlit`.
 
+## Живой режим: гулять, MCP и скрипты
+
+Одно ядро команд — **режиссёр** (`scene_core::director`). Клавиатура, MCP,
+скрипты Rhai и сценарии RON дают ему одни и те же действия (`Action`), он
+строит путь по разметке карты (`nav` в сцене: где можно ходить, стены,
+дверь, мебель, места, точки) и кладёт шаги в общий timeline. Новое
+действие в ядре сразу доступно везде, а ролики по-прежнему пишутся из RON.
+
+```sh
+cargo run --release -- --play camper                 # окно 16:9, гулять Алексеем
+cargo run --release -- --play camper --vertical      # окно 9:16
+cargo run --release -- --play camper --script assets/scripts/evening.rhai
+```
+
+- **Управление**: WASD или стрелки — идти (Shift — бегом), мышь с зажатой
+  кнопкой — камера вокруг, колесо — ближе/дальше, E или щелчок — сесть на
+  ближайшее место (лавка у костра, кресло у стола, водительское, диван…)
+  или встать, 1–9 — точки съёмки сцены, F — камера снова за спиной.
+  В доме камера смотрит чуть сверху и не выходит за стены.
+- **Действия ядра** (в RON, MCP и Rhai одинаковые): `WalkTo(to: "campfire")`
+  — дойти до точки, места, другого актёра или `"x, z"`; `Sit(seat: "desk_chair")`
+  — дойти и сесть (если сидит в другом месте — сначала встаёт);
+  `Stand`; `LookAt(target: "cube")`; `Face(yaw: 90.0)`; `Mood(mood: Happy)`
+  (человечек меняет осанку, куб — цвет); `Say`, `Gesture` (добавлен
+  `Stretch` — потягивается); камера: `Cut(view: "fire")`,
+  `Shot(target, direction, distance, fov, duration)`, `Follow(actor: "aleksey")`.
+  Пример ролика на них — `assets/scenarios/camper_workday.ron`.
+
+### MCP-сервер
+
+В живом режиме игра сама поднимает MCP-сервер
+`http://127.0.0.1:8765/mcp` (порт — `--port` или `SCENE_MCP_PORT`,
+выключить — `--no-mcp`). Подключить Claude Code на том же компьютере:
+
+```sh
+claude mcp add --transport http ronreel http://127.0.0.1:8765/mcp
+```
+
+Claude Desktop (через мост `mcp-remote`, нужен Node.js), в
+`claude_desktop_config.json`:
+
+```json
+{ "mcpServers": { "ronreel": { "command": "npx", "args": ["-y", "mcp-remote", "http://127.0.0.1:8765/mcp"] } } }
+```
+
+Сервер слушает только `127.0.0.1`: управлять может Claude на этом же
+компьютере. Инструменты (у каждого действия — `actor`, любой персонаж,
+включая того, кем ходит человек):
+
+| инструмент | что делает |
+|---|---|
+| `get_state` | актёры (где, на каком месте, сколько ещё заняты), места и кто сидит, точки, точки съёмки |
+| `walk_to`, `sit`, `stand_up` | дойти, сесть, встать — путь в обход мебели и через дверь |
+| `say`, `gesture`, `set_mood`, `look_at`, `turn`, `teleport` | реплика, жест, настроение, повернуться |
+| `camera` | `follow` (за спиной), `view` (точка съёмки), `shot` (плавно к кадру) |
+| `wait`, `wait_idle` | паузы и синхронизация актёров |
+| `run_script`, `script_status`, `stop_scripts` | сценка на Rhai |
+
+Команды одного актёра встают в очередь; ответ говорит, через сколько
+секунд команда начнётся и закончится (`starts_in`, `ends_in`).
+
+### Скрипты Rhai
+
+Сценку можно написать кодом и сразу сыграть в окне — инструментом
+`run_script` или `--script файл.rhai` при запуске. Функции — те же команды:
+
+```rhai
+sit("cube", "fire_bench_right");     // куб летит к костру и садится
+say("aleksey", "Привет!");
+wait_idle("cube");                   // дождаться куба
+say("cube", "Привет! Что сегодня делаем?", 3.0);
+cut("fire");
+```
+
+`walk(a, to)` / `walk(a, x, z)`, `sit(a, seat)`, `stand(a)`,
+`say(a, text[, сек])`, `gesture(a, name)`, `mood(a, name)`,
+`look_at(a, target)`, `turn(a, yaw)`, `teleport(a, x, y, z)`, `cut(view)`,
+`follow(a)`, `shot([x, y, z], [dx, dy, dz], dist, сек)`, `wait(сек)`,
+`wait_idle(a)`, `wait_all()`, `state()`, `print(x)`. Каждая команда
+возвращает, через сколько секунд закончится: `wait(walk("cube", "dock_end"))`.
+Ошибки (нет места, место занято, не дойти) возвращаются с понятным текстом.
+Пример целиком — `assets/scripts/evening.rhai`.
+
 ## Персонаж со скелетом и жесты
 
 Актёр с `rig: Humanoid(...)` — человечек со скелетом. Алексей — модель

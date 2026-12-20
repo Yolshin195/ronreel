@@ -26,7 +26,17 @@ pub struct CameraRig {
     pub distance: f32,
     pub initial_distance: f32,
     pub initial_target: Vec3,
+    /// Следить за актёром: цель камеры — у его головы.
+    pub follow: Option<Entity>,
 }
+
+/// Запрос «следить за актёром» (действие `Follow`), применяется к камере.
+#[derive(Component)]
+pub struct FollowRequest(pub Option<Entity>);
+
+/// Разметка карты для ходьбы (пустая, если в сцене её нет).
+#[derive(Resource, Clone, Default)]
+pub struct Nav(pub scene_core::nav::NavDef);
 
 /// Описание сцены, формат кадра и модели, которых нет в библиотеке.
 #[derive(Resource)]
@@ -160,6 +170,7 @@ pub fn spawn_object(
     let emissive = o.emissive.map(|e| LinearRgba::rgb(e.0, e.1, e.2)).unwrap_or(LinearRgba::BLACK);
     commands.spawn((
         ChildOf(parent),
+        Name::new(o.name.clone()),
         Mesh3d(meshes.add(shape_mesh(o.shape))),
         MeshMaterial3d(materials.add(StandardMaterial {
             base_color: srgb(o.color.rgb()),
@@ -207,6 +218,10 @@ pub fn setup(
         }
     }
 
+    // Где кто сидит и парит — так же, как считает режиссёр.
+    let director = scene_core::director::Director::new(def, format);
+    commands.insert_resource(Nav(def.nav.clone().unwrap_or_default()));
+
     // Актёры: модель целиком или части-заглушки.
     let mut actors = HashMap::new();
     for (name, a) in &def.actors {
@@ -215,7 +230,12 @@ pub fn setup(
         let e = commands
             .spawn((
                 Actor(name.clone()),
-                crate::humanoid::Stance { yaw: a.yaw.to_radians(), sit: a.pose == scene_core::rig::Stance::Sit },
+                crate::humanoid::Stance {
+                    yaw: a.yaw.to_radians(),
+                    sit: a.pose == scene_core::rig::Stance::Sit,
+                    seat: director.actors.get(name).and_then(|p| p.seat.clone()),
+                    hover: director.actors.get(name).map(|p| p.hover).unwrap_or(0.0),
+                },
                 InitialTransform(t),
                 BubbleHeight(a.bubble_height),
                 t,
@@ -250,6 +270,9 @@ pub fn setup(
                 None => HashMap::new(),
             };
             // Актёр без скелета: части крепятся к «телу», которое оживляет alive.rs.
+            if a.rig.is_none() {
+                commands.entity(e).insert(crate::alive::Facing::default());
+            }
             let root = if a.rig.is_none() {
                 commands
                     .spawn((crate::alive::Body::default(), Transform::default(), Visibility::default(), ChildOf(e)))
@@ -291,7 +314,7 @@ pub fn setup(
                 ..default()
             }),
             Transform::from_translation(target + dir * distance).looking_at(target, Vec3::Y),
-            CameraRig { target, dir, distance, initial_distance: distance, initial_target: target },
+            CameraRig { target, dir, distance, initial_distance: distance, initial_target: target, follow: None },
         ))
         .id();
     crate::look::apply_to_camera(&mut commands, camera, &def.look, bg);
@@ -335,8 +358,10 @@ pub fn setup(
 /// покачивание, как у оператора; фокус — на цель камеры.
 pub fn camera_rig(
     player: Res<crate::player::Player>,
+    nav: Option<Res<Nav>>,
+    followed: Query<&GlobalTransform, (With<Actor>, Without<CameraRig>)>,
     mut q: Query<(
-        &CameraRig,
+        &mut CameraRig,
         &mut Transform,
         Option<&crate::look::Motion>,
         Option<(&crate::look::AutoFocus, &mut bevy::post_process::dof::DepthOfField)>,
@@ -344,7 +369,11 @@ pub fn camera_rig(
 ) {
     let t = player.time;
     let progress = (t / player.length.max(1e-3)).clamp(0.0, 1.0);
-    for (rig, mut tr, motion, focus) in &mut q {
+    for (mut rig, mut tr, motion, focus) in &mut q {
+        if let Some(gt) = rig.follow.and_then(|e| followed.get(e).ok()) {
+            let head = gt.translation() + Vec3::Y * 1.3;
+            rig.target = rig.target.lerp(head, 0.12);
+        }
         let mut dir = rig.dir;
         let mut distance = rig.distance;
         if let Some(m) = motion {
@@ -356,6 +385,31 @@ pub fn camera_rig(
             let pitch = m.0.sway.to_radians() * 0.35 * (tau * t / 7.1 + 2.0).sin();
             let right = Vec3::Y.cross(dir).normalize_or_zero();
             dir = Quat::from_axis_angle(right, pitch) * (Quat::from_rotation_y(yaw) * dir);
+        }
+        // В комнате (салон дома) камера не выходит за стены и потолок.
+        let room = rig.follow.and(nav.as_ref().and_then(|n| n.0.room((rig.target.x, rig.target.z))));
+        if let Some(room) = room {
+            // в тесном салоне смотрим чуть сверху
+            if dir.y < 0.55 {
+                dir = Vec3::new(dir.x, 0.0, dir.z).normalize_or(Vec3::Z) * 0.8 + Vec3::Y * 0.6;
+                dir = dir.normalize();
+            }
+            let margin = 0.12;
+            let mut d = distance;
+            for _ in 0..40 {
+                let p = rig.target + dir * d;
+                let inside = p.x > room.area.min.0 + margin
+                    && p.x < room.area.max.0 - margin
+                    && p.z > room.area.min.1 + margin
+                    && p.z < room.area.max.1 - margin
+                    && p.y < room.ceiling - margin
+                    && p.y > room.floor + 0.2;
+                if inside || d < 0.4 {
+                    break;
+                }
+                d *= 0.92;
+            }
+            distance = d;
         }
         *tr = Transform::from_translation(rig.target + dir * distance).looking_at(rig.target, Vec3::Y);
         if let Some((auto, mut dof)) = focus {

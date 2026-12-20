@@ -1,0 +1,28 @@
+// «Мы сегодня вместе поработали»: Алексей работает за столом в доме на
+// колёсах, устаёт, встаёт, выходит через дверь и садится у костра.
+// WalkTo и Sit — команды режиссёра: путь в обход мебели и через дверь он
+// строит сам по разметке карты (nav в camper.ron).
+Scenario(
+    title: "Мы сегодня вместе поработали",
+    format: Vertical,
+    scene: "camper_inside",
+    cover: (at: 16.5, title: "Мы сегодня вместе поработали"),
+    actors: ["aleksey", "cube"],
+    steps: [
+        (at: 0.0, actor: "camera", action: Zoom(distance: 3.4, duration: 4.0)),
+        (at: 0.8, actor: "cube", action: Say(text: "Ты уже четыре часа за компом. Может, перерыв?", duration: 2.8)),
+        (at: 3.8, actor: "aleksey", action: Gesture(name: Stretch)),
+        (at: 3.9, actor: "aleksey", action: Say(text: "Ох... устал.", duration: 1.8)),
+        (at: 4.0, actor: "aleksey", action: Mood(mood: Sad)),
+        // встаёт, идёт к двери, выходит и садится у костра
+        (at: 6.0, actor: "aleksey", action: Mood(mood: Neutral)),
+        (at: 6.0, actor: "aleksey", action: Sit(seat: "fire_bench_left")),
+        (at: 6.6, actor: "cube", action: Sit(seat: "fire_bench_right")),
+        (at: 7.2, actor: "camera", action: Cut(view: "door")),
+        (at: 12.6, actor: "camera", action: Cut(view: "fire")),
+        (at: 15.0, actor: "aleksey", action: Mood(mood: Happy)),
+        (at: 15.2, actor: "aleksey", action: Say(text: "Хорошо, мы сегодня вместе поработали.", duration: 3.2)),
+        (at: 18.6, actor: "cube", action: Say(text: "Отличный день!", duration: 2.2)),
+        (at: 18.7, actor: "aleksey", action: Gesture(name: Nod)),
+    ],
+)

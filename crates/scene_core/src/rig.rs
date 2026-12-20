@@ -114,6 +114,92 @@ pub enum Rig {
     Humanoid(HumanoidLook),
 }
 
+/// Настроение актёра: человечек меняет осанку, куб — цвет свечения.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum Mood {
+    #[default]
+    Neutral,
+    Happy,
+    Sad,
+    Thinking,
+    Surprised,
+    Angry,
+}
+
+impl Mood {
+    pub fn parse(s: &str) -> Option<Mood> {
+        Some(match s.to_lowercase().as_str() {
+            "neutral" | "calm" => Mood::Neutral,
+            "happy" | "joy" => Mood::Happy,
+            "sad" => Mood::Sad,
+            "thinking" | "think" => Mood::Thinking,
+            "surprised" | "surprise" => Mood::Surprised,
+            "angry" | "anger" => Mood::Angry,
+            _ => return None,
+        })
+    }
+}
+
+/// Осанка по настроению поверх позы.
+pub fn mood(base: &Pose, mood: Mood, t: f32) -> Pose {
+    let mut p = *base;
+    let add = |p: &mut Pose, j: Joint, d: Euler| {
+        let (x, y, z) = p.get(j);
+        p.set(j, (x + d.0, y + d.1, z + d.2));
+    };
+    match mood {
+        Mood::Neutral => {}
+        Mood::Happy => {
+            let b = (t * 5.0).sin() * 3.0;
+            add(&mut p, Joint::Neck, (-6.0 + b, 0.0, 0.0));
+            add(&mut p, Joint::Spine, (-3.0, 0.0, 0.0));
+            add(&mut p, Joint::ShoulderL, (0.0, 0.0, -12.0));
+            add(&mut p, Joint::ShoulderR, (0.0, 0.0, 12.0));
+        }
+        Mood::Sad => {
+            add(&mut p, Joint::Neck, (22.0, 0.0, 0.0));
+            add(&mut p, Joint::Spine, (10.0, 0.0, 0.0));
+            add(&mut p, Joint::ShoulderL, (8.0, 0.0, 4.0));
+            add(&mut p, Joint::ShoulderR, (8.0, 0.0, -4.0));
+        }
+        Mood::Thinking => {
+            add(&mut p, Joint::Neck, (-8.0, 12.0, 6.0));
+            p.set(Joint::ShoulderR, (-45.0, 0.0, 10.0));
+            p.set(Joint::ElbowR, (-115.0, 0.0, 0.0));
+        }
+        Mood::Surprised => {
+            add(&mut p, Joint::Neck, (-10.0, 0.0, 0.0));
+            add(&mut p, Joint::Spine, (-6.0, 0.0, 0.0));
+            p.set(Joint::ShoulderL, (-20.0, 0.0, -55.0));
+            p.set(Joint::ShoulderR, (-20.0, 0.0, 55.0));
+        }
+        Mood::Angry => {
+            add(&mut p, Joint::Neck, (8.0, 0.0, 0.0));
+            p.set(Joint::ShoulderL, (0.0, 0.0, -35.0));
+            p.set(Joint::ShoulderR, (0.0, 0.0, 35.0));
+            p.set(Joint::ElbowL, (0.0, 0.0, 95.0));
+            p.set(Joint::ElbowR, (0.0, 0.0, -95.0));
+        }
+    }
+    p
+}
+
+impl GestureKind {
+    pub fn parse(s: &str) -> Option<GestureKind> {
+        Some(match s.to_lowercase().replace(['_', '-', ' '], "").as_str() {
+            "wave" => GestureKind::Wave,
+            "shrug" => GestureKind::Shrug,
+            "nod" => GestureKind::Nod,
+            "point" => GestureKind::Point,
+            "celebrate" => GestureKind::Celebrate,
+            "think" => GestureKind::Think,
+            "pushaside" => GestureKind::PushAside,
+            "stretch" => GestureKind::Stretch,
+            _ => return None,
+        })
+    }
+}
+
 /// Поза актёра: стоит или сидит.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum Stance {
@@ -126,7 +212,7 @@ pub enum Stance {
 
 /// Сидячая поза поверх `base`: ноги согнуты, корпус чуть вперёд.
 pub fn sit(base: &Pose) -> Pose {
-    let mut p = base.clone();
+    let mut p = *base;
     for (hip, knee) in [(Joint::HipL, Joint::KneeL), (Joint::HipR, Joint::KneeR)] {
         p.set(hip, (-88.0, 0.0, 0.0));
         p.set(knee, (86.0, 0.0, 0.0));
@@ -153,6 +239,8 @@ pub enum GestureKind {
     Think,
     /// Неловко отодвигает что-то обеими руками в сторону.
     PushAside,
+    /// Потягивается: руки вверх, корпус назад (устал).
+    Stretch,
 }
 
 impl GestureKind {
@@ -165,6 +253,7 @@ impl GestureKind {
             GestureKind::Celebrate => 1.8,
             GestureKind::Think => 2.0,
             GestureKind::PushAside => 1.4,
+            GestureKind::Stretch => 2.2,
         }
     }
 }
@@ -300,6 +389,16 @@ pub fn gesture(base: &Pose, g: GestureKind, progress: f32, t: f32) -> Pose {
             p.set(Joint::ElbowR, (-25.0, 0.0, 0.0));
             p.set(Joint::Spine, (4.0, sweep * 0.4, 0.0));
             p.set(Joint::Neck, (6.0, -sweep * 0.3, 0.0));
+        }
+        GestureKind::Stretch => {
+            // Руки вверх над головой, локти чуть согнуты, голова назад.
+            let w = 6.0 * s(t * 3.0);
+            p.set(Joint::ShoulderL, (-10.0, 0.0, -150.0 + w));
+            p.set(Joint::ShoulderR, (-10.0, 0.0, 150.0 - w));
+            p.set(Joint::ElbowL, (0.0, 0.0, 35.0));
+            p.set(Joint::ElbowR, (0.0, 0.0, -35.0));
+            p.set(Joint::Spine, (-10.0, 0.0, 0.0));
+            p.set(Joint::Neck, (-18.0, 0.0, 0.0));
         }
     }
     base.blend(&p, envelope(progress))

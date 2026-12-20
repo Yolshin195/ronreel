@@ -39,7 +39,14 @@ fn main() {
         let scene = SceneDef::from_ron(&text).unwrap_or_else(|e| fail(&format!("{path}: {e}")));
         check_scene(&scene, assets)
     } else {
-        let scenario = Scenario::from_ron(&text).unwrap_or_else(|e| fail(&format!("{path}: {e}")));
+        let mut scenario = Scenario::from_ron(&text).unwrap_or_else(|e| fail(&format!("{path}: {e}")));
+        // WalkTo, Sit, LookAt — в пути и посадки, как в движке.
+        if let Ok(scene) = SceneDef::load(set::scene_path(assets, &scenario.scene)) {
+            match scene_core::director::Director::expand(&scenario, &scene) {
+                Ok(s) => scenario = s,
+                Err(e) => fail(&e),
+            }
+        }
         let mut errors: Vec<String> = scenario.validate().iter().map(|e| e.to_string()).collect();
         let (w, h) = scenario.format.resolution();
         println!(

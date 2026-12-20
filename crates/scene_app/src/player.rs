@@ -4,7 +4,7 @@
 use bevy::prelude::*;
 use scene_core::{ease_in_out, ease_in_out_back, ease_out_back, smoother, Scenario, Timeline};
 
-use crate::actions::{self, ActionCtx, Bubble, FollowWorld, Spawned, StepTween, Tween, ZoomTween};
+use crate::actions::{self, ActionCtx, Bubble, FollowWorld, PathTween, SeatTween, ShotTween, Spawned, StepTween, Tween, ZoomTween};
 use crate::scene::{self, Actor, CameraRig, InitialTransform, SceneAssets};
 
 pub struct ScenarioPlugin {
@@ -27,7 +27,9 @@ impl Plugin for ScenarioPlugin {
                 controls,
                 tick,
                 (apply_step_tweens, apply_zoom, apply_tweens, despawn_finished_bubbles),
+                (apply_paths, apply_seats, apply_shots, apply_follow),
                 (crate::humanoid::bind_skins, crate::humanoid::animate, crate::alive::animate, crate::alive::pop_in).chain(),
+                (crate::alive::face, crate::alive::mood_glow),
                 scene::camera_rig,
                 (follow_world, update_hud),
             )
@@ -48,7 +50,7 @@ pub struct Player {
 }
 
 /// Двигает время и запускает шаги, до которых оно дошло.
-fn tick(
+pub fn tick(
     mut player: ResMut<Player>,
     time: Res<Time>,
     rec: Option<Res<crate::record::Recorder>>,
@@ -85,6 +87,83 @@ fn apply_step_tweens(
             // Куб: замах назад перед рывком и доводка в конце.
             None => t.translation = tw.from.lerp(tw.to, ease_in_out_back(p)),
         }
+    }
+}
+
+/// `Path`: ровный ход по ломаной.
+fn apply_paths(mut commands: Commands, player: Res<Player>, mut q: Query<(Entity, &PathTween, &mut Transform)>) {
+    for (e, pt, mut t) in &mut q {
+        let Some(p) = player.timeline.progress(pt.step, player.time) else { continue };
+        t.translation = along(&pt.points, p);
+        if p >= 1.0 {
+            commands.entity(e).remove::<PathTween>();
+        }
+    }
+}
+
+/// Точка на ломаной на доле `p` её длины (по полу; высота — между точками).
+pub fn along(points: &[Vec3], p: f32) -> Vec3 {
+    if points.len() < 2 {
+        return points.first().copied().unwrap_or_default();
+    }
+    let flat = |a: Vec3, b: Vec3| Vec2::new(b.x - a.x, b.z - a.z).length();
+    let total: f32 = points.windows(2).map(|w| flat(w[0], w[1])).sum();
+    let mut left = p.clamp(0.0, 1.0) * total;
+    for w in points.windows(2) {
+        let d = flat(w[0], w[1]);
+        if left <= d && d > 0.0 {
+            return w[0].lerp(w[1], left / d);
+        }
+        left -= d;
+    }
+    *points.last().unwrap()
+}
+
+/// Сесть или встать: плавно к месту.
+fn apply_seats(mut commands: Commands, player: Res<Player>, mut q: Query<(Entity, &SeatTween, &mut Transform)>) {
+    for (e, st, mut t) in &mut q {
+        let k = ((player.time - st.start) / st.duration.max(1e-3)).clamp(0.0, 1.0);
+        t.translation = st.from.lerp(st.to, ease_in_out(k));
+        if k >= 1.0 {
+            commands.entity(e).remove::<SeatTween>();
+        }
+    }
+}
+
+/// Камера: смена кадра (`Cut` — сразу, `Shot` — плавно).
+fn apply_shots(
+    mut commands: Commands,
+    player: Res<Player>,
+    mut q: Query<(Entity, &ShotTween, &mut CameraRig, &mut Projection)>,
+) {
+    for (e, sh, mut rig, mut proj) in &mut q {
+        let p = match sh.step {
+            None => 1.0,
+            Some(i) => player.timeline.progress(i, player.time).unwrap_or(0.0),
+        };
+        let k = smoother(p);
+        let (t0, d0, r0, _) = sh.from;
+        let (t1, d1, r1, f1) = sh.to;
+        rig.follow = None;
+        rig.target = t0.lerp(t1, k);
+        rig.dir = d0.lerp(d1, k).normalize_or(d1);
+        rig.distance = scene_core::lerp(r0, r1, k);
+        if let Projection::Perspective(pp) = proj.as_mut() {
+            if f1.is_finite() {
+                let f0 = if sh.from.3.is_finite() { sh.from.3 } else { pp.fov.to_degrees() };
+                pp.fov = scene_core::lerp(f0, f1, k).to_radians();
+            }
+        }
+        if p >= 1.0 {
+            commands.entity(e).remove::<ShotTween>();
+        }
+    }
+}
+
+fn apply_follow(mut commands: Commands, mut q: Query<(Entity, &crate::scene::FollowRequest, &mut CameraRig)>) {
+    for (e, f, mut rig) in &mut q {
+        rig.follow = f.0;
+        commands.entity(e).remove::<crate::scene::FollowRequest>();
     }
 }
 

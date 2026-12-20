@@ -110,6 +110,39 @@ pub enum Action {
         #[serde(default)]
         duration: Option<f32>,
     },
+    /// Дойти до места по разметке карты: именованная точка, место (`nav.seats`),
+    /// другой актёр или координаты `"x, z"`. Движок сам строит путь в обход
+    /// стен и мебели (становится `Path`).
+    WalkTo { to: String },
+    /// Повернуться к актёру, точке или месту (становится `Face`).
+    LookAt { target: String },
+    /// Пройти по ломаной из точек (x, y, z) за `duration` секунд с ровной
+    /// скоростью. Обычно путь строит движок по разметке карты (`nav`).
+    Path { points: Vec<(f32, f32, f32)>, duration: f32 },
+    /// Сесть на место из `nav.seats` сцены (актёр уже рядом).
+    Sit { seat: String },
+    /// Встать с места и отойти на точку подхода.
+    Stand,
+    /// Повернуться: градусы вокруг вертикали, 0 — в камеру (+Z), 90 — в +X.
+    Face { yaw: f32 },
+    /// Настроение: Neutral, Happy, Sad, Thinking, Surprised, Angry.
+    Mood { mood: crate::rig::Mood },
+    /// Камера (актёр `camera`): переключиться на точку съёмки из `views`.
+    Cut { view: String },
+    /// Камера: плавно перейти к новому кадру.
+    Shot {
+        target: (f32, f32, f32),
+        direction: (f32, f32, f32),
+        distance: f32,
+        #[serde(default)]
+        fov: Option<f32>,
+        duration: f32,
+    },
+    /// Камера: следить за актёром со спины (`None` — перестать).
+    Follow {
+        #[serde(default)]
+        actor: Option<String>,
+    },
 }
 
 impl Action {
@@ -122,10 +155,16 @@ impl Action {
             Action::Gesture { name, duration } => duration.unwrap_or(name.default_duration()),
             Action::SpawnPile { .. } | Action::NewIdea { .. } => 0.0,
             Action::PushPile { duration, .. } => *duration,
+            Action::Path { duration, .. } | Action::Shot { duration, .. } => *duration,
+            Action::Sit { .. } | Action::Stand => Self::SEAT_SECONDS,
+            Action::Face { .. } | Action::Mood { .. } | Action::Cut { .. } | Action::Follow { .. } => 0.0,
+            Action::WalkTo { .. } | Action::LookAt { .. } => 0.0,
         }
     }
 
     pub const DEFAULT_SAY_SECONDS: f32 = 3.0;
+    /// Сколько длится «сесть» и «встать».
+    pub const SEAT_SECONDS: f32 = 0.7;
 
     /// Короткое имя для логов.
     pub fn name(&self) -> &'static str {
@@ -140,6 +179,16 @@ impl Action {
             Action::SpawnPile { .. } => "SpawnPile",
             Action::PushPile { .. } => "PushPile",
             Action::NewIdea { .. } => "NewIdea",
+            Action::Path { .. } => "Path",
+            Action::WalkTo { .. } => "WalkTo",
+            Action::LookAt { .. } => "LookAt",
+            Action::Sit { .. } => "Sit",
+            Action::Stand => "Stand",
+            Action::Face { .. } => "Face",
+            Action::Mood { .. } => "Mood",
+            Action::Cut { .. } => "Cut",
+            Action::Shot { .. } => "Shot",
+            Action::Follow { .. } => "Follow",
         }
     }
 }
@@ -234,7 +283,10 @@ impl Scenario {
                     message: format!("время at = {} должно быть >= 0", step.at),
                 });
             }
-            let long = matches!(step.action, Action::MoveTo { .. } | Action::Zoom { .. } | Action::PushPile { .. })
+            let long = matches!(
+                step.action,
+                Action::MoveTo { .. } | Action::Zoom { .. } | Action::PushPile { .. } | Action::Path { .. } | Action::Shot { .. }
+            )
                 || matches!(step.action, Action::Say { duration: Some(_), .. })
                 || matches!(step.action, Action::Gesture { duration: Some(_), .. });
             if long && !(step.action.duration() > 0.0) {

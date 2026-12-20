@@ -21,11 +21,26 @@ use crate::scene::Actor;
 #[derive(Component)]
 pub struct RigJoint;
 
-/// Как актёр стоит без движения: куда смотрит (радианы) и сидит ли.
-#[derive(Component, Clone, Copy, Default)]
+/// Как актёр стоит без движения: куда смотрит (радианы), сидит ли и где.
+#[derive(Component, Clone, Default)]
 pub struct Stance {
     pub yaw: f32,
     pub sit: bool,
+    /// Место из `nav.seats`, на котором сидит.
+    pub seat: Option<String>,
+    /// Высота над полом (куб парит), у человечка 0.
+    pub hover: f32,
+}
+
+/// Настроение актёра (действие `Mood`).
+#[derive(Component, Clone, Copy, Default)]
+pub struct ActorMood(pub scene_core::Mood);
+
+/// Повернуть угол `from` к `to` на долю `k` по короткой дуге (радианы).
+pub fn turn(from: f32, to: f32, k: f32) -> f32 {
+    let tau = std::f32::consts::TAU;
+    let d = (to - from + std::f32::consts::PI).rem_euclid(tau) - std::f32::consts::PI;
+    from + d * k
 }
 
 /// Актёр со скелетом: суставы и состояние шага.
@@ -169,13 +184,13 @@ pub fn attach_parent(joints: &HashMap<Joint, Entity>, root: Entity, part: &Objec
 /// Каждый кадр: поза каждого человечка по тому, что он сейчас делает.
 pub fn animate(
     player: Res<Player>,
-    mut actors: Query<(&Actor, &mut Transform, &mut Rigged, Option<&Stance>), Without<RigJoint>>,
+    mut actors: Query<(&Actor, &mut Transform, &mut Rigged, Option<&Stance>, Option<&ActorMood>), Without<RigJoint>>,
     mut joints: Query<&mut Transform, With<RigJoint>>,
 ) {
     let t = player.time;
     let steps = player.timeline.steps();
-    for (actor, mut tf, mut rig, stance) in &mut actors {
-        let stance = stance.copied().unwrap_or_default();
+    for (actor, mut tf, mut rig, stance, mood) in &mut actors {
+        let stance = stance.cloned().unwrap_or_default();
         let mut pose = rig::idle(t);
 
         // Реплика: жестикулирует сам, плавно входя и выходя.
@@ -194,14 +209,19 @@ pub fn animate(
         let moved = delta.length();
         rig.last_pos = Some(pos);
         // Идёт лицом по ходу движения, стоя — куда задано в сцене.
-        let yaw = if moved > 0.002 { delta.x.atan2(delta.y) } else { stance.yaw };
+        let yaw = if moved > 0.002 && !stance.sit { delta.x.atan2(delta.y) } else { stance.yaw };
         let current = tf.rotation.to_euler(EulerRot::YXZ).0;
-        tf.rotation = Quat::from_rotation_y(current + (yaw - current) * 0.15);
+        tf.rotation = Quat::from_rotation_y(turn(current, yaw, 0.15));
         let target = if moved > 0.002 { 1.0 } else { 0.0 };
         rig.walk_weight += (target - rig.walk_weight) * 0.2;
         rig.walk_phase += moved * 9.0;
         if rig.walk_weight > 0.01 && !stance.sit {
             pose = pose.blend(&rig::walk(&pose, rig.walk_phase), rig.walk_weight);
+        }
+
+        // Настроение — осанка.
+        if let Some(m) = mood {
+            pose = rig::mood(&pose, m.0, t);
         }
 
         // Явный жест из сценария.

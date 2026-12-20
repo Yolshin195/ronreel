@@ -67,6 +67,15 @@ impl Timeline {
         self.next == self.steps.len() && self.active().next().is_none()
     }
 
+    /// Добавить шаг на ходу (живой режим). Уже запущенные шаги не сдвигаются:
+    /// новый встаёт среди ещё не запущенных по времени. Возвращает индекс.
+    pub fn push(&mut self, step: Step) -> usize {
+        let rest = &self.steps[self.next..];
+        let pos = self.next + rest.partition_point(|s| s.at <= step.at);
+        self.steps.insert(pos, step);
+        pos
+    }
+
     /// Начать сначала.
     pub fn reset(&mut self) {
         self.next = 0;
