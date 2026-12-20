@@ -8,6 +8,7 @@ mod alive;
 mod frame;
 mod gif;
 mod humanoid;
+mod models;
 mod look;
 mod record;
 mod player;
@@ -130,6 +131,7 @@ fn main() {
         })
         .insert_resource(UiScale(1.0))
         .insert_resource(look::shadow_map())
+        .insert_resource(models::ModelLibrary::scan(&assets_path))
         .insert_resource(scene::Layout::new(
             scenario.format.is_vertical(),
             scene_def
@@ -144,6 +146,8 @@ fn main() {
             def: scene_def,
         })
         .add_plugins(player::ScenarioPlugin { scenario })
+        .add_systems(PreStartup, models::preload)
+        .add_systems(Update, models::fit_models)
         .add_systems(PostUpdate, (shots::take_shots, record::record))
         .add_systems(First, (frame::fit_to_monitor, frame::lock_aspect, frame::letterbox).chain())
         .run();

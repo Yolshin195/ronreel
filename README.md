@@ -158,6 +158,15 @@ binary и кладутся в `assets/models/<имя>.glb`. Сцена соби�
 (для объекта) или `parts` (для актёра), а при запуске печатается список
 недостающих моделей.
 
+Масштаб модели не важен: по умолчанию (`fit: true`) модель вписывается в
+коробку своей фигуры `shape` с сохранением пропорций и встаёт на её низ.
+Поэтому модель из любого набора (в метрах, сантиметрах, «клетках») сразу
+встаёт на место заглушки нужного размера. `fit: false` — модель как есть,
+только `position`, `rotation` и `scale`. Предметы свалки идей тоже берутся
+из библиотеки: `prop_calculator`, `prop_scroll`, `prop_book`,
+`prop_alarm_clock`, `prop_board`, `prop_ghost`, `prop_tapes`, `prop_crate`.
+При записи ролик начинается, только когда все модели загружены.
+
 ```ron
 SceneDef(
     name: "office",
@@ -194,6 +203,24 @@ SceneDef(
 `position`, `rotation` (градусы вокруг X, Y, Z), `scale`, `color`
 (`(r, g, b)`, `"#RRGGBB"` или имя из `look.palette`), `emissive` (свечение). Позиция актёра и камера задаются отдельно для
 вертикального и горизонтального кадра.
+
+### Модели кодом в Blender
+
+Модели не рисуются руками: каждая собирается скриптом на Python в
+`tools/models/<имя>.py`, Blender запускается без окна и выгружает
+`assets/models/<имя>.glb`. Общие функции (конусы с «зубцами», фаски,
+материалы со свечением, выгрузка) — в `tools/models/lowpoly.py`. Поменять
+цвет или размер — одна строка в скрипте и пересборка:
+
+```bash
+sh tools/models/build.sh xmas_tree     # одна модель (без имени — все)
+blender -b --python tools/models/preview.py -- assets/models/xmas_tree.glb preview.png   # превью
+```
+
+Нужен Blender 4.x (на Ubuntu: `apt install blender python3-numpy`).
+Первая модель — новогодняя ёлка (`docs/models/xmas_tree.png`).
+
+<p align="center"><img src="docs/models/xmas_tree.png" width="260" alt="Новогодняя ёлка, собранная скриптом в Blender"></p>
 
 ### Как сделать новую сцену
 

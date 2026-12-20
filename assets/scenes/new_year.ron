@@ -26,7 +26,7 @@ SceneDef(
     lights: [
         Directional(illuminance: 4200.0, from: (4.0, 8.0, 5.0), to: (0.0, 0.0, 0.0), shadows: true, color: (0.78, 0.86, 1.0)),
         Directional(illuminance: 2600.0, from: (-3.0, 4.0, -6.0), to: (0.0, 1.0, 0.0), color: (0.5, 0.65, 1.0)),
-        Point(intensity: 160000.0, position: (-1.2, 2.2, -0.8), color: (1.0, 0.75, 0.45), range: 12.0),
+        Point(intensity: 90000.0, position: (-1.2, 2.2, -0.8), color: (1.0, 0.75, 0.45), range: 12.0),
     ],
     objects: [
         // снег на полу и сугробы
@@ -35,39 +35,10 @@ SceneDef(
         (name: "drift_1", shape: Sphere(radius: 0.9), color: "drift", position: (2.40, 0.00, -1.40), scale: (1.40, 0.35, 1.00)),
         (name: "drift_2", shape: Sphere(radius: 0.5), color: "drift", position: (1.80, 0.00, 0.90), scale: (1.40, 0.35, 1.00)),
         (name: "drift_3", shape: Sphere(radius: 1.2), color: "drift", position: (-0.20, 0.00, -3.00), scale: (1.40, 0.35, 1.00)),
-        // ёлка: ствол, три яруса, звезда
-        (name: "tree_trunk", shape: Cylinder(radius: 0.15, height: 0.5), color: "wood", position: (-1.55, 0.25, -2.20)),
-        (name: "tree_tier_0", shape: Cone(radius: 1.0, height: 1.3), color: "pine", position: (-1.55, 1.10, -2.20)),
-        (name: "tree_tier_1", shape: Cone(radius: 0.8, height: 1.1), color: "pine", position: (-1.55, 1.85, -2.20)),
-        (name: "tree_tier_2", shape: Cone(radius: 0.55, height: 0.9), color: "pine", position: (-1.55, 2.50, -2.20)),
-        (name: "star", shape: Box(x: 0.22, y: 0.22, z: 0.06), color: "gold", emissive: (4.00, 3.00, 0.60), position: (-1.55, 3.08, -2.20), rotation: (0.0, 0.0, 45.0)),
-        // гирлянда по спирали вокруг ёлки
-        (name: "light_0", shape: Sphere(radius: 0.05), emissive: (3.00, 0.40, 0.40), position: (-0.70, 0.60, -2.20)),
-        (name: "light_1", shape: Sphere(radius: 0.05), emissive: (3.00, 2.40, 0.40), position: (-0.91, 0.69, -1.67)),
-        (name: "light_2", shape: Sphere(radius: 0.05), emissive: (0.50, 1.20, 3.50), position: (-1.40, 0.78, -1.42)),
-        (name: "light_3", shape: Sphere(radius: 0.05), emissive: (0.50, 3.00, 0.80), position: (-1.92, 0.86, -1.52)),
-        (name: "light_4", shape: Sphere(radius: 0.05), emissive: (3.00, 0.40, 0.40), position: (-2.25, 0.95, -1.92)),
-        (name: "light_5", shape: Sphere(radius: 0.05), emissive: (3.00, 2.40, 0.40), position: (-2.24, 1.04, -2.42)),
-        (name: "light_6", shape: Sphere(radius: 0.05), emissive: (0.50, 1.20, 3.50), position: (-1.92, 1.13, -2.79)),
-        (name: "light_7", shape: Sphere(radius: 0.05), emissive: (0.50, 3.00, 0.80), position: (-1.47, 1.22, -2.87)),
-        (name: "light_8", shape: Sphere(radius: 0.05), emissive: (3.00, 0.40, 0.40), position: (-1.08, 1.30, -2.64)),
-        (name: "light_9", shape: Sphere(radius: 0.05), emissive: (3.00, 2.40, 0.40), position: (-0.93, 1.39, -2.24)),
-        (name: "light_10", shape: Sphere(radius: 0.05), emissive: (0.50, 1.20, 3.50), position: (-1.07, 1.48, -1.85)),
-        (name: "light_11", shape: Sphere(radius: 0.05), emissive: (0.50, 3.00, 0.80), position: (-1.41, 1.57, -1.65)),
-        (name: "light_12", shape: Sphere(radius: 0.05), emissive: (3.00, 0.40, 0.40), position: (-1.78, 1.66, -1.71)),
-        (name: "light_13", shape: Sphere(radius: 0.05), emissive: (3.00, 2.40, 0.40), position: (-2.02, 1.74, -1.98)),
-        (name: "light_14", shape: Sphere(radius: 0.05), emissive: (0.50, 1.20, 3.50), position: (-2.03, 1.83, -2.32)),
-        (name: "light_15", shape: Sphere(radius: 0.05), emissive: (0.50, 3.00, 0.80), position: (-1.82, 1.92, -2.58)),
-        (name: "light_16", shape: Sphere(radius: 0.05), emissive: (3.00, 0.40, 0.40), position: (-1.52, 2.01, -2.64)),
-        (name: "light_17", shape: Sphere(radius: 0.05), emissive: (3.00, 2.40, 0.40), position: (-1.26, 2.10, -2.50)),
-        (name: "light_18", shape: Sphere(radius: 0.05), emissive: (0.50, 1.20, 3.50), position: (-1.16, 2.18, -2.25)),
-        (name: "light_19", shape: Sphere(radius: 0.05), emissive: (0.50, 3.00, 0.80), position: (-1.24, 2.27, -2.00)),
-        (name: "light_20", shape: Sphere(radius: 0.05), emissive: (3.00, 0.40, 0.40), position: (-1.44, 2.36, -1.88)),
-        (name: "light_21", shape: Sphere(radius: 0.05), emissive: (3.00, 2.40, 0.40), position: (-1.67, 2.45, -1.91)),
-        (name: "light_22", shape: Sphere(radius: 0.05), emissive: (0.50, 1.20, 3.50), position: (-1.80, 2.54, -2.06)),
-        (name: "light_23", shape: Sphere(radius: 0.05), emissive: (0.50, 3.00, 0.80), position: (-1.81, 2.62, -2.25)),
-        (name: "light_24", shape: Sphere(radius: 0.05), emissive: (3.00, 0.40, 0.40), position: (-1.70, 2.71, -2.38)),
-        (name: "light_25", shape: Sphere(radius: 0.05), emissive: (3.00, 2.40, 0.40), position: (-1.55, 2.80, -2.41)),
+        // ёлка: модель из assets/models/xmas_tree.glb (скрипт tools/models/xmas_tree.py)
+        // с ярусами в снегу, шарами, звездой и огоньками гирлянды; вписывается
+        // в коробку shape. Без модели рисуется зелёный конус-заглушка.
+        (name: "tree", model: "xmas_tree", shape: Cone(radius: 1.25, height: 3.4), color: "pine", position: (-1.55, 1.7, -2.20)),
         // подарки
         (name: "gift_0", model: "gift", shape: Box(x: 0.4, y: 0.4, z: 0.4), color: "red", position: (-0.90, 0.20, -1.40), rotation: (0.0, -19.6, 0.0)),
         (name: "ribbon_0", shape: Box(x: 0.408, y: 0.408, z: 0.05), color: "gold", position: (-0.90, 0.20, -1.40), rotation: (0.0, 0.0, 0.0)),

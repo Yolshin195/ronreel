@@ -44,6 +44,7 @@ fn part(shape: Shape, color: V3, position: V3) -> Object {
         rotation: (0.0, 0.0, 0.0),
         scale: (1.0, 1.0, 1.0),
         attach: None,
+        fit: true,
     }
 }
 
@@ -140,6 +141,57 @@ pub fn prop_parts(kind: PropKind) -> Vec<Object> {
     }
 }
 
+impl PropKind {
+    /// Имя модели предмета в библиотеке: `assets/models/prop_<имя>.glb`.
+    /// Если файла нет, предмет собирается из фигур.
+    pub fn model_name(self) -> &'static str {
+        match self {
+            PropKind::Calculator => "prop_calculator",
+            PropKind::Scroll => "prop_scroll",
+            PropKind::Book => "prop_book",
+            PropKind::AlarmClock => "prop_alarm_clock",
+            PropKind::Board => "prop_board",
+            PropKind::Ghost => "prop_ghost",
+            PropKind::Tapes => "prop_tapes",
+            PropKind::Crate => "prop_crate",
+        }
+    }
+}
+
+/// Габариты предмета (ширина, высота, глубина) с учётом поворотов частей:
+/// в эту коробку вписывается модель предмета. Низ — на полу.
+pub fn prop_size(kind: PropKind) -> V3 {
+    let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
+    for p in prop_parts(kind) {
+        let (hx, hy, hz) = p.shape.half_extents();
+        let (rx, ry, rz) = (p.rotation.0.to_radians(), p.rotation.1.to_radians(), p.rotation.2.to_radians());
+        for corner in 0..8 {
+            let mut v = [
+                if corner & 1 == 0 { -hx } else { hx } * p.scale.0,
+                if corner & 2 == 0 { -hy } else { hy } * p.scale.1,
+                if corner & 4 == 0 { -hz } else { hz } * p.scale.2,
+            ];
+            // Тот же порядок, что EulerRot::XYZ в Bevy: v' = Rx * Ry * Rz * v.
+            let rot = |v: [f32; 3], a: f32, (i, j): (usize, usize)| {
+                let (s, c) = a.sin_cos();
+                let mut o = v;
+                o[i] = c * v[i] - s * v[j];
+                o[j] = s * v[i] + c * v[j];
+                o
+            };
+            v = rot(v, rz, (0, 1));
+            v = rot(v, ry, (2, 0));
+            v = rot(v, rx, (1, 2));
+            let pos = [p.position.0, p.position.1, p.position.2];
+            for k in 0..3 {
+                lo[k] = lo[k].min(pos[k] + v[k]);
+                hi[k] = hi[k].max(pos[k] + v[k]);
+            }
+        }
+    }
+    (hi[0] - lo[0], hi[1].max(0.0), hi[2] - lo[2])
+}
+
 /// Примерная высота предмета (верх самой высокой части), для подписи над ним.
 pub fn prop_height(kind: PropKind) -> f32 {
     prop_parts(kind)
@@ -214,6 +266,17 @@ mod tests {
             assert!(h > 0.0 && h < 0.6, "{k:?}: {h}");
         }
         assert!(prop_height(PropKind::Ghost) > prop_height(PropKind::Scroll));
+    }
+
+    #[test]
+    fn prop_sizes_and_model_names() {
+        for k in ALL {
+            let (w, h, d) = prop_size(k);
+            assert!(w > 0.05 && w < 1.0 && d > 0.05 && d < 1.0 && h > 0.0 && h < 0.7, "{k:?}: {w} {h} {d}");
+            assert!(crate::set::is_valid_name(k.model_name()));
+            assert!((h - prop_height(k)).abs() < 0.15, "{k:?}");
+        }
+        assert_eq!(PropKind::AlarmClock.model_name(), "prop_alarm_clock");
     }
 
     #[test]

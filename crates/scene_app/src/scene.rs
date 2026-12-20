@@ -151,8 +151,10 @@ fn spawn_object(
 ) {
     let t = object_transform(o);
     if let Some(model) = o.model.as_ref().filter(|m| !spec.missing_models.contains(*m)) {
-        let path = GltfAssetLabel::Scene(0).from_asset(format!("models/{model}.glb"));
-        commands.spawn((WorldAssetRoot(asset_server.load(path)), t, ChildOf(parent)));
+        let root = commands.spawn((t, Visibility::default(), ChildOf(parent))).id();
+        let (x, y, z) = o.shape.half_extents();
+        let fit = o.fit.then(|| Vec3::new(x, y, z) * 2.0);
+        crate::models::spawn_model(commands, asset_server, root, model, fit);
         return;
     }
     let emissive = o.emissive.map(|e| LinearRgba::rgb(e.0, e.1, e.2)).unwrap_or(LinearRgba::BLACK);
@@ -231,6 +233,7 @@ pub fn setup(
                 rotation: (0.0, 0.0, 0.0),
                 scale: (1.0, 1.0, 1.0),
                 attach: None,
+                fit: false,
             };
             spawn_object(&mut commands, e, &o, &spec, &asset_server, &mut meshes, &mut materials);
         } else {

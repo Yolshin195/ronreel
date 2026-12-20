@@ -105,6 +105,17 @@ pub enum Shape {
 }
 
 impl Shape {
+    /// Половины размеров по X, Y, Z без поворота (у плоскости Y = 0).
+    pub fn half_extents(&self) -> V3 {
+        match *self {
+            Shape::Box { x, y, z } => (x / 2.0, y / 2.0, z / 2.0),
+            Shape::Sphere { radius } => (radius, radius, radius),
+            Shape::Capsule { radius, length } => (radius, radius + length / 2.0, radius),
+            Shape::Cylinder { radius, height } | Shape::Cone { radius, height } => (radius, height / 2.0, radius),
+            Shape::Plane { width, depth } => (width / 2.0, 0.0, depth / 2.0),
+        }
+    }
+
     fn sizes(&self) -> Vec<f32> {
         match *self {
             Shape::Box { x, y, z } => vec![x, y, z],
@@ -144,6 +155,15 @@ pub struct Object {
     /// (`neck` — голова, `elbow_r` — правое предплечье и т.д.).
     #[serde(default)]
     pub attach: Option<String>,
+    /// Подогнать модель под размер `shape`: модель любого масштаба
+    /// уменьшается или увеличивается (с сохранением пропорций), чтобы
+    /// поместиться в фигуру, и встаёт на её низ. `false` — как есть.
+    #[serde(default = "yes")]
+    pub fit: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 fn one() -> V3 {
@@ -523,6 +543,14 @@ mod tests {
         assert_eq!(s.objects[1].color, Paint::Rgb(1.0, 0.0, 0.0));
         let crate::rig::Rig::Humanoid(look) = s.actors["a"].rig.clone().unwrap();
         assert_eq!(look.shirt.rgb(), (0xC0 as f32 / 255.0, 0x30 as f32 / 255.0, 0x30 as f32 / 255.0));
+    }
+
+    #[test]
+    fn fit_is_on_by_default() {
+        let s = SceneDef::from_ron(&minimal("(model: \"desk\", shape: Box(x: 1.0, y: 1.0, z: 1.0)), (shape: Box(x: 1.0, y: 1.0, z: 1.0), fit: false)", ACTOR_A)).unwrap();
+        assert!(s.objects[0].fit);
+        assert!(!s.objects[1].fit);
+        assert_eq!(Shape::Capsule { radius: 0.5, length: 1.0 }.half_extents(), (0.5, 1.0, 0.5));
     }
 
     #[test]

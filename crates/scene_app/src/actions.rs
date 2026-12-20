@@ -82,6 +82,8 @@ pub struct ActionCtx<'w, 's> {
     pub heights: Query<'w, 's, &'static BubbleHeight>,
     pub rigs: Query<'w, 's, &'static CameraRig>,
     pub cards: Query<'w, 's, (Entity, &'static Card, Has<Picked>)>,
+    pub server: Res<'w, AssetServer>,
+    pub library: Res<'w, crate::models::ModelLibrary>,
 }
 
 /// Запустить шаг `index` в момент сцены `now`.
@@ -228,16 +230,15 @@ fn spawn_pile(ctx: &mut ActionCtx, items: &[scene_core::PileItem], center: Vec3,
                 Tween { from, to, start: now + 0.12 * i as f32, duration: 0.35 },
             ))
             .id();
-        for part in scene_core::props::prop_parts(item.prop) {
-            let emissive = part.emissive.map(|e| LinearRgba::rgb(e.0, e.1, e.2)).unwrap_or(LinearRgba::BLACK);
-            let mesh = ctx.meshes.add(scene::shape_mesh(part.shape));
-            let mat = ctx.materials.add(StandardMaterial {
-                base_color: scene::srgb(part.color.rgb()),
-                emissive,
-                perceptual_roughness: 0.8,
-                ..default()
-            });
-            ctx.commands.spawn((Mesh3d(mesh), MeshMaterial3d(mat), scene::object_transform(&part), ChildOf(root)));
+        // Готовая модель предмета из библиотеки, если есть: вписывается в
+        // габариты предмета из фигур.
+        let model = item.prop.model_name();
+        if ctx.library.has(model) {
+            let (w, h, d) = scene_core::props::prop_size(item.prop);
+            let holder = ctx.commands.spawn((Transform::from_xyz(0.0, h / 2.0, 0.0), Visibility::default(), ChildOf(root))).id();
+            crate::models::spawn_model(&mut ctx.commands, &ctx.server, holder, model, Some(Vec3::new(w, h, d)));
+        } else {
+            spawn_prop_parts(ctx, item.prop, root);
         }
         let font = text_font(ctx, 13.0);
         ctx.commands.spawn((
@@ -383,4 +384,19 @@ fn scene_in_scene(ctx: &mut ActionCtx, now: f32) {
                 p.spawn(part);
             }
         });
+}
+
+/// Предмет из фигур-заглушек (когда модели нет).
+fn spawn_prop_parts(ctx: &mut ActionCtx, kind: scene_core::PropKind, root: Entity) {
+    for part in scene_core::props::prop_parts(kind) {
+        let emissive = part.emissive.map(|e| LinearRgba::rgb(e.0, e.1, e.2)).unwrap_or(LinearRgba::BLACK);
+        let mesh = ctx.meshes.add(scene::shape_mesh(part.shape));
+        let mat = ctx.materials.add(StandardMaterial {
+            base_color: scene::srgb(part.color.rgb()),
+            emissive,
+            perceptual_roughness: 0.8,
+            ..default()
+        });
+        ctx.commands.spawn((Mesh3d(mesh), MeshMaterial3d(mat), scene::object_transform(&part), ChildOf(root)));
+    }
 }

@@ -189,6 +189,9 @@ pub fn record(
     windows: Query<&Window>,
     overlays: Query<Entity, With<CoverOverlay>>,
     mut exit: MessageWriter<AppExit>,
+    library: Res<crate::models::ModelLibrary>,
+    server: Res<AssetServer>,
+    fitting: Query<(), With<crate::models::FitTo>>,
 ) {
     let Some(mut rec) = rec else { return };
 
@@ -198,7 +201,9 @@ pub fn record(
         let probe = rec.probe.lock().unwrap().take();
         if let Some(ok) = probe {
             rec.probe_pending = false;
-            if ok && rec.warm_frames > 10 {
+            // Модели из библиотеки загружены и подогнаны по размеру.
+            let models_ready = library.loaded(&server) && fitting.is_empty();
+            if ok && models_ready && rec.warm_frames > 10 {
                 rec.ready = true;
                 if let Ok(win) = windows.single() {
                     let (w, h) = (win.physical_width(), win.physical_height());
