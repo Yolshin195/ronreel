@@ -15,6 +15,14 @@ pub struct FrameAspect {
     pub height: u32,
     /// Окно предпросмотра (не запись): подгоняем под экран при старте.
     pub preview: bool,
+    /// Держать пропорции окна (в живом режиме окно свободное: рядом панель).
+    pub lock: bool,
+}
+
+/// Часть окна под кадр: слева может стоять панель редактора (логические px).
+#[derive(Resource, Default, Clone, Copy)]
+pub struct ViewArea {
+    pub left: f32,
 }
 
 /// Прямоугольник кадра с пропорциями `frame` внутри окна `window` (по центру).
@@ -35,13 +43,20 @@ pub fn fit_rect(window: UVec2, frame: UVec2) -> (UVec2, UVec2) {
 /// Каждый кадр: viewport камеры по пропорциям видео и масштаб интерфейса.
 pub fn letterbox(
     aspect: Res<FrameAspect>,
+    area: Option<Res<ViewArea>>,
     windows: Query<&Window, With<PrimaryWindow>>,
     mut cameras: Query<&mut Camera, With<CameraRig>>,
     mut ui_scale: ResMut<UiScale>,
 ) {
     let Ok(window) = windows.single() else { return };
     let win = UVec2::new(window.physical_width(), window.physical_height());
-    let (pos, size) = fit_rect(win, UVec2::new(aspect.width, aspect.height));
+    // Панель слева отнимает часть окна (но кадру оставляем хотя бы 64 px).
+    let left = area
+        .map(|a| (a.left * window.scale_factor()).round() as u32)
+        .unwrap_or(0)
+        .min(win.x.saturating_sub(64));
+    let (mut pos, size) = fit_rect(UVec2::new(win.x - left, win.y), UVec2::new(aspect.width, aspect.height));
+    pos.x += left;
     for mut cam in &mut cameras {
         let changed = cam
             .viewport
@@ -82,7 +97,7 @@ pub fn lock_aspect(
     mut last: Local<Option<Vec2>>,
 ) {
     let Some(ev) = resized.read().last() else { return };
-    if !aspect.preview {
+    if !aspect.preview || !aspect.lock {
         return;
     }
     let Ok(mut window) = windows.single_mut() else { return };

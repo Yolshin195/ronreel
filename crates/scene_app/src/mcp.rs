@@ -209,10 +209,10 @@ fn rpc(bridge: &Bridge, scripts: &Scripts, msg: &Value) -> Option<Value> {
 }
 
 /// Запустить сервер в фоне. Возвращает адрес.
-pub fn start(bridge: Bridge, port: u16) -> Result<String, String> {
+/// Скрипты общие с панелью в окне игры: «Стоп» там останавливает и их.
+pub fn start(bridge: Bridge, scripts: Scripts, port: u16) -> Result<String, String> {
     let addr = format!("127.0.0.1:{port}");
     let server = tiny_http::Server::http(&addr).map_err(|e| format!("MCP: не открыть {addr}: {e}"))?;
-    let scripts = Scripts::default();
     std::thread::spawn(move || {
         for mut req in server.incoming_requests() {
             let bridge = bridge.clone();

@@ -188,6 +188,7 @@ pub fn setup(
     mut materials: ResMut<Assets<StandardMaterial>>,
     asset_server: Res<AssetServer>,
     spec: Res<SceneSpec>,
+    editor: Option<Res<crate::editor::Editor>>,
 ) {
     let def = &spec.def;
     let format = spec.format;
@@ -299,7 +300,19 @@ pub fn setup(
     }
     let (target, dir, distance) = (v3(cam.target), v3(cam.direction).normalize(), cam.distance);
     // Камера, которая только заливает поля вокруг кадра чёрным.
-    commands.spawn((Camera2d, Camera { order: -1, ..default() }));
+    if editor.is_some() {
+        // С панелью редактора 2D-камера одна — панели (две 2D-камеры делят
+        // одну текстуру, и чёрная заливка накрыла бы кадр). Поля заливает
+        // пустая 3D-камера, которая ничего не рисует.
+        commands.spawn((
+            Camera3d::default(),
+            Camera { order: -1, ..default() },
+            bevy::camera::visibility::RenderLayers::none(),
+            Msaa::Off,
+        ));
+    } else {
+        commands.spawn((Camera2d, Camera { order: -1, ..default() }));
+    }
     let bg = def.background;
     let camera = commands
         .spawn((

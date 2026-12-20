@@ -76,6 +76,14 @@ impl Timeline {
         pos
     }
 
+    /// Убрать ещё не запущенные шаги (стоп в живом режиме): начатые
+    /// доигрывают, новые не начнутся. Возвращает, сколько убрано.
+    pub fn drop_pending(&mut self) -> usize {
+        let n = self.steps.len() - self.next;
+        self.steps.truncate(self.next);
+        n
+    }
+
     /// Начать сначала.
     pub fn reset(&mut self) {
         self.next = 0;
@@ -226,5 +234,23 @@ mod tests {
         let tl = Timeline::new(&s);
         let half = 1.0 + Action::DEFAULT_SAY_SECONDS / 2.0;
         assert_eq!(tl.progress(0, half), Some(0.5));
+    }
+
+    #[test]
+    fn drop_pending_keeps_started_steps() {
+        let s = Scenario::from_ron(
+            r#"Scenario(title: "t", actors: ["a"], steps: [
+                (at: 0.0, actor: "a", action: Say(text: "x", duration: 2.0)),
+                (at: 1.0, actor: "a", action: Say(text: "y")),
+                (at: 3.0, actor: "a", action: Say(text: "z")),
+            ])"#,
+        )
+        .unwrap();
+        let mut tl = Timeline::new(&s);
+        tl.advance(0.5);
+        assert_eq!(tl.drop_pending(), 2);
+        assert_eq!(tl.steps().len(), 1);
+        assert_eq!(tl.progress(0, 1.0), Some(0.5));
+        assert!(tl.advance(5.0).is_empty());
     }
 }

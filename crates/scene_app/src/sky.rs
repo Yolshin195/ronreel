@@ -109,7 +109,7 @@ pub fn spawn(
 
 /// Купол всегда с центром в камере — до него не дойти.
 pub fn follow_camera(
-    cam: Query<&GlobalTransform, With<Camera3d>>,
+    cam: Query<&GlobalTransform, With<crate::scene::CameraRig>>,
     mut dome: Query<&mut Transform, With<SkyDome>>,
 ) {
     let Some(c) = cam.iter().next() else { return };

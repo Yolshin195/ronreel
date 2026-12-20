@@ -5,6 +5,7 @@
 
 mod actions;
 mod alive;
+mod editor;
 mod frame;
 mod gif;
 mod humanoid;
@@ -37,10 +38,12 @@ struct Args {
     vertical: bool,
     mcp_port: Option<u16>,
     script: Option<String>,
+    /// Файл, открытый в панели при старте (`--edit scripts/evening.rhai`).
+    edit: Option<String>,
 }
 
 fn parse_args() -> Args {
-    let mut a = Args { scenario: None, play: None, player: None, vertical: false, mcp_port: Some(8765), script: None };
+    let mut a = Args { scenario: None, play: None, player: None, vertical: false, mcp_port: Some(8765), script: None, edit: None };
     if let Some(p) = std::env::var("SCENE_MCP_PORT").ok().and_then(|p| p.parse().ok()) {
         a.mcp_port = Some(p);
     }
@@ -59,6 +62,7 @@ fn parse_args() -> Args {
             "--port" => a.mcp_port = it.next().and_then(|p| p.parse().ok()),
             "--no-mcp" => a.mcp_port = None,
             "--script" => a.script = it.next(),
+            "--edit" => a.edit = it.next(),
             _ => a.scenario = Some(x),
         }
     }
@@ -158,13 +162,15 @@ fn main() {
             } else {
                 (1280.0, 1280.0 * frame_h as f32 / frame_w as f32)
             });
+        // В живом режиме слева ещё панель сценариев.
+        let panel = if args.play.is_some() { editor::PANEL_WIDTH } else { 0.0 };
         let mut r = bevy::window::WindowResolution::default();
-        r.set(w, h);
+        r.set(w + panel, h);
         r
     };
 
     // Живой режим: игрок, режиссёр, MCP-сервер.
-    let (live, inbox) = match &args.play {
+    let (live, inbox, link) = match &args.play {
         Some(_) => {
             let director = scene_core::director::Director::new(&scene_def, scenario.format);
             let player = args
@@ -174,21 +180,25 @@ fn main() {
                 .or_else(|| scene_def.actors.keys().next().cloned())
                 .unwrap_or_default();
             let (tx, rx) = std::sync::mpsc::channel();
+            // Одни и те же скрипты у MCP, панели и --script.
+            let scripts = script::Scripts::default();
             // Скрипт Rhai при запуске (например, сценка для стрима).
             if let Some(path) = &args.script {
                 match std::fs::read_to_string(path) {
                     Ok(code) => {
                         let bridge = mcp::Bridge { tx: tx.clone() };
+                        let scripts = scripts.clone();
                         std::thread::spawn(move || {
                             // дать окну открыться и моделям загрузиться
                             std::thread::sleep(std::time::Duration::from_secs(4));
-                            script::Scripts::default().run(bridge, code, std::time::Duration::ZERO);
+                            scripts.run(bridge, code, std::time::Duration::ZERO);
                         });
                     }
                     Err(e) => eprintln!("скрипт {path}: {e}"),
                 }
             }
-            let url = args.mcp_port.and_then(|port| match mcp::start(mcp::Bridge { tx }, port) {
+            let link = editor::LiveLink { tx: tx.clone(), scripts: scripts.clone() };
+            let url = args.mcp_port.and_then(|port| match mcp::start(mcp::Bridge { tx }, scripts.clone(), port) {
                 Ok(u) => {
                     println!("MCP-сервер: {u}");
                     Some(u)
@@ -198,9 +208,9 @@ fn main() {
                     None
                 }
             });
-            (Some(live::Live::new(director, player, url)), Some(live::Inbox(std::sync::Mutex::new(rx))))
+            (Some(live::Live::new(director, player, url)), Some(live::Inbox(std::sync::Mutex::new(rx))), Some(link))
         }
-        None => (None, None),
+        None => (None, None, None),
     };
 
     let mut app = App::new();
@@ -228,7 +238,7 @@ fn main() {
         )
         // Поля вокруг кадра чёрные; фон сцены рисует камера кадра.
         .insert_resource(ClearColor(Color::BLACK))
-        .insert_resource(frame::FrameAspect { width: frame_w, height: frame_h, preview: !recording })
+        .insert_resource(frame::FrameAspect { width: frame_w, height: frame_h, preview: !recording, lock: args.play.is_none() })
         .insert_resource(GlobalAmbientLight {
             color: scene_def.look.ambient_color.as_ref().map(|c| scene::srgb(c.rgb())).unwrap_or(Color::WHITE),
             brightness: scene_def.ambient,
@@ -273,6 +283,11 @@ fn main() {
         app.insert_resource(live).add_plugins(live::LivePlugin);
         if let Some(inbox) = inbox {
             app.insert_resource(inbox);
+        }
+        if let (Some(link), Some(scene), false) = (link, &args.play, std::env::var("SCENE_NO_PANEL").is_ok()) {
+            app.insert_resource(link)
+                .insert_resource(editor::Editor::new(assets_path.clone(), scene.clone(), args.edit.clone()))
+                .add_plugins(editor::EditorPlugin);
         }
     }
     app.run();

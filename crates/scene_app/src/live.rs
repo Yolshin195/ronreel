@@ -6,7 +6,8 @@
 //! Управление: WASD или стрелки — идти (Shift — бегом), мышь с зажатой
 //! кнопкой — крутить камеру, колесо — ближе/дальше, E или щелчок — сесть на
 //! ближайшее место или встать, 1–9 — точки съёмки сцены, F — камера снова
-//! за спиной.
+//! за спиной. Tab — панель сценариев, V — 16:9 или 9:16, F11 — полный экран
+//! (см. editor.rs).
 
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 use bevy::prelude::*;
@@ -60,15 +61,37 @@ pub struct LiveHud;
 
 pub struct LivePlugin;
 
+/// Системы живого режима (панель редактора идёт после них).
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct LiveSet;
+
 impl Plugin for LivePlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, setup.after(crate::scene::setup)).add_systems(
             Update,
-            (sync_director, inbox, keyboard, mouse_camera, hud)
+            (
+                sync_director,
+                inbox,
+                // Пока печатают в панели или мышь над ней — игра клавиши и мышь не берёт.
+                keyboard.run_if(not(ui_keyboard)),
+                mouse_camera.run_if(not(ui_any)),
+                hud,
+            )
                 .chain()
+                .in_set(LiveSet)
                 .before(crate::player::tick),
         );
     }
+}
+
+/// Печатают в панели сценариев (если она есть).
+pub fn ui_keyboard(w: Option<Res<bevy_egui::input::EguiWantsInput>>) -> bool {
+    w.is_some_and(|w| w.wants_any_keyboard_input())
+}
+
+/// Панель забирает клавиатуру или мышь.
+pub fn ui_any(w: Option<Res<bevy_egui::input::EguiWantsInput>>) -> bool {
+    w.is_some_and(|w| w.wants_any_keyboard_input() || w.wants_any_pointer_input())
 }
 
 fn setup(mut commands: Commands, live: Res<Live>, assets: Res<SceneAssets>, mut rigs: Query<&mut CameraRig>) {
@@ -215,6 +238,7 @@ fn keyboard(
     assets: Res<SceneAssets>,
     rigs: Query<&CameraRig>,
     mut actors: Query<(&mut Transform, &mut Stance), With<Actor>>,
+    egui_input: Option<Res<bevy_egui::input::EguiWantsInput>>,
 ) {
     let Some(&e) = assets.actors.get(&live.player) else { return };
     let now = player.time;
@@ -222,7 +246,7 @@ fn keyboard(
     let Ok((mut t, mut st)) = actors.get_mut(e) else { return };
     let Ok(rig) = rigs.get(assets.camera) else { return };
 
-    let click = buttons.just_released(MouseButton::Left) && live.dragged < 6.0;
+    let click = buttons.just_released(MouseButton::Left) && live.dragged < 6.0 && !egui_input.is_some_and(|w| w.wants_any_pointer_input());
     if keys.just_pressed(KeyCode::KeyE) || click {
         if busy {
             return;
@@ -364,7 +388,8 @@ fn hud(live: Res<Live>, spec: Res<SceneSpec>, mut q: Query<&mut Text, With<LiveH
     for mut t in &mut q {
         t.0 = format!(
             "WASD — идти (Shift — бегом) · мышь с кнопкой — камера · колесо — ближе\n\
-             E или щелчок — сесть/встать · F — камера за спиной · {}{mcp}",
+             E или щелчок — сесть/встать · F — камера за спиной · {}\n\
+             Tab — панель сценариев · V — 16:9 / 9:16 · F11 — полный экран{mcp}",
             views.join(" ")
         );
     }

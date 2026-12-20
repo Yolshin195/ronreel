@@ -24,7 +24,8 @@ impl Plugin for ScenarioPlugin {
         .add_systems(
             Update,
             (
-                controls,
+                // В живом режиме пробел и R — обычные буквы (панель, ходьба).
+                controls.run_if(not(resource_exists::<crate::live::Live>)),
                 tick,
                 (apply_step_tweens, apply_zoom, apply_tweens, despawn_finished_bubbles),
                 (apply_paths, apply_seats, apply_shots, apply_follow),
