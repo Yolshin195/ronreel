@@ -1,0 +1,129 @@
+// Декорация «camper_inside»: та же карта, но Алексей за столом в салоне,
+// камера внутри дома на колёсах. Для ролика-экскурсии по салону.
+// Декорация «camper»: дом на колёсах на берегу реки на закате.
+// Одна карта на все ролики: снаружи поляна с костром, лавочками и мостками,
+// лес вокруг, за рекой поля и деревня; внутри дома — кабина с рулём, стол
+// с компьютером и уголок электроники. Камера свободная: основная точка —
+// `camera`, другие — в `views` (SCENE_VIEW=inside и т.д.).
+//
+// Модели: location_river.glb (местность) и camper_rv.glb (дом), обе
+// собраны скриптами tools/models/*.py с «нарисованными» текстурами.
+// Оси движка: X вправо, Y вверх, Z на камеру. Поляна ровная, y = 0.
+//
+// Места для персонажа (точка актёра, высота сиденья уже учтена):
+//   лавка у костра     (3.2, 0.0, -4.8),  yaw 0   — лицом к костру и в кадр
+//   кресло у стола     (-2.25, 0.57, -2.3), yaw 180 — лицом к столу
+//   кресло водителя    (-0.6, 0.59, -2.55), yaw 90 — лицом вперёд
+//   порог двери        (-3.0, 0.6, -0.75), ступенька (-3.0, 0.3, -0.45)
+//   у костра стоя      (2.0, 0.0, -1.6)
+SceneDef(
+    name: "camper_inside",
+    background: (0.98, 0.72, 0.52),
+    ambient: 650.0,
+    look: (
+        palette: {
+            "sky_top": "#5A6FB8",
+            "horizon": "#FFB98A",
+            "sun": "#FFC27A",
+            "shadow": "#8C8FD8",
+        },
+        sky: (top: "sky_top", horizon: "horizon", ground: "#9A8AA8",
+              sun: (direction: (-0.8, 0.16, -0.55), color: "sun", size: 4.0, glow: 7.0)),
+        ambient_color: "shadow",
+        fog: (color: "horizon", start: 70.0, end: 420.0),
+        grading: (saturation: 1.12, contrast: 1.05, temperature: 0.0),
+        bloom: (intensity: 0.2),
+        dof: (aperture: 7.0),
+        vignette: (intensity: 0.28, radius: 0.9),
+        outline: None,
+    ),
+    lights: [
+        // Низкое закатное солнце слева из-за реки: длинные тени к зрителю.
+        Directional(illuminance: 15000.0, from: (-40.0, 9.0, -27.5), to: (0.0, 0.0, 0.0), shadows: true, color: (1.0, 0.78, 0.55)),
+        // Небо с противоположной стороны подсвечивает тени холодным.
+        Directional(illuminance: 2600.0, from: (30.0, 30.0, 20.0), to: (0.0, 0.0, 0.0), color: (0.6, 0.65, 1.0)),
+        // Костёр и фонарь.
+        Point(intensity: 60000.0, position: (3.2, 0.8, -3.0), color: (1.0, 0.55, 0.22), range: 9.0),
+        Point(intensity: 9000.0, position: (1.7, 1.55, -5.9), color: (1.0, 0.75, 0.4), range: 5.0),
+        // Свет в салоне: потолочные лампы, лампа на столе, лупа над верстаком.
+        Point(intensity: 14000.0, position: (-4.2, 2.75, -2.0), color: (1.0, 0.85, 0.65), range: 4.0),
+        Point(intensity: 14000.0, position: (-2.0, 2.75, -2.0), color: (1.0, 0.85, 0.65), range: 4.0),
+        Point(intensity: 5000.0, position: (-2.6, 1.6, -3.1), color: (1.0, 0.8, 0.55), range: 2.5),
+        Point(intensity: 3000.0, position: (-1.35, 1.75, -1.15), color: (0.9, 0.95, 1.0), range: 2.0),
+    ],
+    objects: [
+        (name: "location", model: "location_river", shape: Box(x: 1.0, y: 1.0, z: 1.0), fit: false),
+        (name: "camper_inside", model: "camper_rv", shape: Box(x: 7.5, y: 3.3, z: 2.4), position: (-3.0, 0.0, -2.0), fit: false),
+    ],
+    actors: {
+        "aleksey": (
+            // Сидит на лавке у костра, лицом к огню и к зрителю.
+            spawn: (vertical: (-2.25, 0.57, -2.3), landscape: (-2.25, 0.57, -2.3)),
+            yaw: 179.0,
+            pose: Sit,
+            bubble_height: 1.7,
+            model: "aleksey",
+            rig: Humanoid(shirt: "#3F66C8", pants: (0.2, 0.22, 0.3), hair: (0.3, 0.2, 0.12)),
+        ),
+        // Собеседник: оригинальный светящийся бирюзовый куб с глазами.
+        "cube": (
+            spawn: (vertical: (2.0, 1.4, -4.9), landscape: (2.0, 1.4, -4.9)),
+            bubble_height: 0.6,
+            parts: [
+                (name: "body", shape: Box(x: 0.5, y: 0.5, z: 0.5), color: (0.3, 0.95, 0.85), emissive: (0.4, 2.2, 1.9)),
+                (name: "eye_l", shape: Sphere(radius: 0.06), emissive: (1.0, 1.0, 1.0), position: (-0.1, 0.07, 0.25)),
+                (name: "eye_r", shape: Sphere(radius: 0.06), emissive: (1.0, 1.0, 1.0), position: (0.1, 0.07, 0.25)),
+                (name: "pupil_l", shape: Sphere(radius: 0.025), color: (0.0, 0.0, 0.0), position: (-0.1, 0.07, 0.3)),
+                (name: "pupil_r", shape: Sphere(radius: 0.025), color: (0.0, 0.0, 0.0), position: (0.1, 0.07, 0.3)),
+            ],
+        ),
+    },
+    // Общий план: дом слева, костёр с лавкой, за ними река, поля и деревня.
+    // Салон: вид от задней стены вдоль прохода к кабине.
+    camera: (
+        vertical: (target: (-2.2, 1.45, -2.0), direction: (-1.0, 0.1, 0.05), distance: 4.2, fov: 64.0),
+        landscape: (target: (-2.2, 1.45, -2.0), direction: (-1.0, 0.1, 0.05), distance: 4.2, fov: 60.0),
+    ),
+    views: {
+        // Дом сбоку: дверь, тент, гирлянда.
+        "door": (
+            vertical: (target: (-1.6, 1.5, -3.0), direction: (0.55, 0.2, 1.0), distance: 13.0, fov: 55.0),
+            landscape: (target: (-1.6, 1.5, -3.0), direction: (0.55, 0.2, 1.0), distance: 13.0, fov: 50.0),
+        ),
+        // Кресло водителя и руль.
+        "driver": (
+            vertical: (target: (-0.15, 1.45, -2.5), direction: (-0.7, 0.42, 0.58), distance: 1.9, fov: 66.0),
+            landscape: (target: (-0.15, 1.45, -2.5), direction: (-0.7, 0.42, 0.58), distance: 1.9, fov: 66.0),
+        ),
+        // Крупно у костра.
+        "fire": (
+            vertical: (target: (3.1, 0.95, -4.6), direction: (0.79, 0.18, 0.57), distance: 3.8, fov: 45.0),
+            landscape: (target: (3.1, 0.95, -4.6), direction: (0.79, 0.18, 0.57), distance: 3.8, fov: 45.0),
+        ),
+        // С мостков назад на лагерь и дом.
+        "river": (
+            vertical: (target: (-0.5, 1.4, -2.5), direction: (0.5, 0.22, -1.0), distance: 13.0, fov: 48.0),
+            landscape: (target: (-0.5, 1.4, -2.5), direction: (0.5, 0.22, -1.0), distance: 13.0, fov: 45.0),
+        ),
+        // Сверху: вся карта.
+        "aerial": (
+            vertical: (target: (2.0, 0.0, -10.0), direction: (0.35, 1.0, 0.9), distance: 45.0, fov: 50.0),
+            landscape: (target: (2.0, 0.0, -10.0), direction: (0.35, 1.0, 0.9), distance: 45.0, fov: 45.0),
+        ),
+        // Салон от задней стены к кабине.
+        "inside": (
+            vertical: (target: (-0.6, 1.35, -2.0), direction: (-1.0, 0.07, 0.03), distance: 5.9, fov: 64.0),
+            landscape: (target: (-0.6, 1.35, -2.0), direction: (-1.0, 0.07, 0.03), distance: 5.9, fov: 60.0),
+        ),
+        // Рабочее место: стол с компьютером.
+        "desk": (
+            vertical: (target: (-2.2, 1.5, -2.95), direction: (0.62, 0.6, 1.0), distance: 1.9, fov: 70.0),
+            landscape: (target: (-2.2, 1.5, -2.95), direction: (0.62, 0.6, 1.0), distance: 1.9, fov: 70.0),
+        ),
+        // Уголок электроники: ESP32 и паяльник.
+        "esp32": (
+            vertical: (target: (-1.62, 1.42, -1.12), direction: (0.1, 0.9, -0.8), distance: 1.05, fov: 50.0),
+            landscape: (target: (-1.62, 1.42, -1.12), direction: (0.1, 0.9, -0.8), distance: 1.05, fov: 45.0),
+        ),
+    },
+)
