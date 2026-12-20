@@ -21,6 +21,13 @@ use crate::scene::Actor;
 #[derive(Component)]
 pub struct RigJoint;
 
+/// Как актёр стоит без движения: куда смотрит (радианы) и сидит ли.
+#[derive(Component, Clone, Copy, Default)]
+pub struct Stance {
+    pub yaw: f32,
+    pub sit: bool,
+}
+
 /// Актёр со скелетом: суставы и состояние шага.
 #[derive(Component)]
 pub struct Rigged {
@@ -162,12 +169,13 @@ pub fn attach_parent(joints: &HashMap<Joint, Entity>, root: Entity, part: &Objec
 /// Каждый кадр: поза каждого человечка по тому, что он сейчас делает.
 pub fn animate(
     player: Res<Player>,
-    mut actors: Query<(&Actor, &mut Transform, &mut Rigged), Without<RigJoint>>,
+    mut actors: Query<(&Actor, &mut Transform, &mut Rigged, Option<&Stance>), Without<RigJoint>>,
     mut joints: Query<&mut Transform, With<RigJoint>>,
 ) {
     let t = player.time;
     let steps = player.timeline.steps();
-    for (actor, mut tf, mut rig) in &mut actors {
+    for (actor, mut tf, mut rig, stance) in &mut actors {
+        let stance = stance.copied().unwrap_or_default();
         let mut pose = rig::idle(t);
 
         // Реплика: жестикулирует сам, плавно входя и выходя.
@@ -185,14 +193,14 @@ pub fn animate(
         let delta = rig.last_pos.map(|p| Vec2::new(pos.x - p.x, pos.z - p.z)).unwrap_or(Vec2::ZERO);
         let moved = delta.length();
         rig.last_pos = Some(pos);
-        // Идёт лицом по ходу движения, стоя — лицом к камере.
-        let yaw = if moved > 0.002 { delta.x.atan2(delta.y) } else { 0.0 };
+        // Идёт лицом по ходу движения, стоя — куда задано в сцене.
+        let yaw = if moved > 0.002 { delta.x.atan2(delta.y) } else { stance.yaw };
         let current = tf.rotation.to_euler(EulerRot::YXZ).0;
         tf.rotation = Quat::from_rotation_y(current + (yaw - current) * 0.15);
         let target = if moved > 0.002 { 1.0 } else { 0.0 };
         rig.walk_weight += (target - rig.walk_weight) * 0.2;
         rig.walk_phase += moved * 9.0;
-        if rig.walk_weight > 0.01 {
+        if rig.walk_weight > 0.01 && !stance.sit {
             pose = pose.blend(&rig::walk(&pose, rig.walk_phase), rig.walk_weight);
         }
 
@@ -205,6 +213,10 @@ pub fn animate(
         });
         if let Some((g, p)) = gesture {
             pose = rig::gesture(&pose, g, p, t);
+        }
+        // Сидит: ноги согнуты поверх любых жестов и реплик.
+        if stance.sit {
+            pose = rig::sit(&pose);
         }
 
         for (joint, entity) in &rig.joints {

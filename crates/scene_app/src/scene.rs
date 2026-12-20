@@ -210,10 +210,12 @@ pub fn setup(
     // Актёры: модель целиком или части-заглушки.
     let mut actors = HashMap::new();
     for (name, a) in &def.actors {
-        let t = Transform::from_translation(v3(*a.spawn.get(format)));
+        let t = Transform::from_translation(v3(*a.spawn.get(format)))
+            .with_rotation(Quat::from_rotation_y(a.yaw.to_radians()));
         let e = commands
             .spawn((
                 Actor(name.clone()),
+                crate::humanoid::Stance { yaw: a.yaw.to_radians(), sit: a.pose == scene_core::rig::Stance::Sit },
                 InitialTransform(t),
                 BubbleHeight(a.bubble_height),
                 t,
@@ -267,7 +269,11 @@ pub fn setup(
     }
 
     // Камера.
-    let cam = def.camera.get(format);
+    let view = std::env::var("SCENE_VIEW").ok();
+    let cam = def.view(view.as_deref()).get(format);
+    if let Some(sky) = &def.look.sky {
+        crate::sky::spawn(&mut commands, &mut meshes, &mut materials, sky);
+    }
     let (target, dir, distance) = (v3(cam.target), v3(cam.direction).normalize(), cam.distance);
     // Камера, которая только заливает поля вокруг кадра чёрным.
     commands.spawn((Camera2d, Camera { order: -1, ..default() }));
@@ -280,6 +286,10 @@ pub fn setup(
                 ..default()
             },
             IsDefaultUiCamera,
+            Projection::Perspective(PerspectiveProjection {
+                fov: cam.fov.unwrap_or(45.0).to_radians(),
+                ..default()
+            }),
             Transform::from_translation(target + dir * distance).looking_at(target, Vec3::Y),
             CameraRig { target, dir, distance, initial_distance: distance, initial_target: target },
         ))

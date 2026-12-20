@@ -51,8 +51,9 @@ def hex_color(h):
 
 def finish(obj, mat, bevel=0.0, segments=1):
     """Назначить материал, плоское затенение, фаска на острых рёбрах."""
-    obj.data.materials.clear()
-    obj.data.materials.append(mat)
+    if mat is not None:
+        obj.data.materials.clear()
+        obj.data.materials.append(mat)
     for p in obj.data.polygons:
         p.use_smooth = False
     if bevel > 0:
@@ -104,7 +105,7 @@ def cylinder(name, radius, height, z, verts=8, mat=None, bevel=0.0, x=0.0, y=0.0
                                         location=(x, y, z + height / 2))
     obj = bpy.context.active_object
     obj.name = name
-    if mat:
+    if mat or bevel > 0:
         finish(obj, mat, bevel, segments)
     return obj
 
@@ -164,7 +165,7 @@ def box(name, size, loc, mat=None, bevel=0.0, rot=(0, 0, 0), segments=1):
     obj.name = name
     obj.scale = size
     bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
-    if mat:
+    if mat or bevel > 0:
         finish(obj, mat, bevel, segments)
     return obj
 

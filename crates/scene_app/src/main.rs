@@ -15,6 +15,7 @@ mod record;
 mod player;
 mod scene;
 mod shots;
+mod sky;
 
 use bevy::prelude::*;
 
@@ -126,7 +127,7 @@ fn main() {
         .insert_resource(ClearColor(Color::BLACK))
         .insert_resource(frame::FrameAspect { width: frame_w, height: frame_h, preview: !recording })
         .insert_resource(GlobalAmbientLight {
-            color: Color::WHITE,
+            color: scene_def.look.ambient_color.as_ref().map(|c| scene::srgb(c.rgb())).unwrap_or(Color::WHITE),
             brightness: scene_def.ambient,
             ..default()
         })
@@ -160,8 +161,9 @@ fn main() {
         })
         .add_plugins(player::ScenarioPlugin { scenario })
         .add_systems(PreStartup, models::preload)
-        .add_systems(Update, models::fit_models)
+        .add_systems(Update, (models::fit_models, models::debug_hide, models::glass_unlit))
         .add_systems(PostUpdate, outline::add_outlines)
+        .add_systems(PostUpdate, sky::follow_camera.before(TransformSystems::Propagate))
         .add_systems(PostUpdate, (shots::take_shots, record::record))
         .add_systems(First, (frame::fit_to_monitor, frame::lock_aspect, frame::letterbox).chain())
         .run();

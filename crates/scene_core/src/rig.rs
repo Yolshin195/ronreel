@@ -114,6 +114,28 @@ pub enum Rig {
     Humanoid(HumanoidLook),
 }
 
+/// Поза актёра: стоит или сидит.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum Stance {
+    #[default]
+    Stand,
+    /// Сидит: бёдра вперёд, голени вниз. Точка актёра — под тазом на полу
+    /// перед сиденьем, высота сиденья задаётся положением актёра.
+    Sit,
+}
+
+/// Сидячая поза поверх `base`: ноги согнуты, корпус чуть вперёд.
+pub fn sit(base: &Pose) -> Pose {
+    let mut p = base.clone();
+    for (hip, knee) in [(Joint::HipL, Joint::KneeL), (Joint::HipR, Joint::KneeR)] {
+        p.set(hip, (-88.0, 0.0, 0.0));
+        p.set(knee, (86.0, 0.0, 0.0));
+    }
+    let (x, y, z) = p.get(Joint::Spine);
+    p.set(Joint::Spine, (x + 6.0, y, z));
+    p
+}
+
 /// Жесты для действия `Gesture`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum GestureKind {

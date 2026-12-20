@@ -1,0 +1,14 @@
+// Просмотр карты «camper» без сюжета: Алексей сидит у костра, куб рядом.
+// Точка съёмки — переменная SCENE_VIEW (fire, river, aerial, inside, desk, esp32).
+Scenario(
+    title: "Дом на колёсах у реки",
+    format: Vertical,
+    scene: "camper",
+    cover: (at: 4.0, title: ""),
+    actors: ["aleksey", "cube"],
+    steps: [
+        (at: 1.0, actor: "cube", action: Say(text: "Красиво тут.", duration: 2.0)),
+        (at: 3.0, actor: "aleksey", action: Say(text: "Ага. Вот бы так каждый вечер.", duration: 3.5)),
+        (at: 12.0, actor: "cube", action: Say(text: "Так и будет.", duration: 3.0)),
+    ],
+)

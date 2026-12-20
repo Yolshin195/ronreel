@@ -148,3 +148,37 @@ mod tests {
         assert_eq!(s, 3.0);
     }
 }
+
+/// Отладка: `SCENE_DEBUG_HIDE=blend` прячет прозрачные материалы (стекло).
+pub fn debug_hide(
+    materials: Res<Assets<StandardMaterial>>,
+    mut q: Query<(&MeshMaterial3d<StandardMaterial>, &mut Visibility)>,
+) {
+    let Ok(what) = std::env::var("SCENE_DEBUG_HIDE") else { return };
+    for (m, mut v) in &mut q {
+        if let Some(mat) = materials.get(&m.0) {
+            let blend = matches!(mat.alpha_mode, AlphaMode::Blend);
+            let unlit = mat.unlit;
+            if (what.contains("blend") && blend) || (what.contains("unlit") && unlit) {
+                *v = Visibility::Hidden;
+            }
+        }
+    }
+}
+
+/// Стекло из моделей (прозрачные материалы) рисуется без освещения:
+/// освещённое полупрозрачное стекло на фоне яркого неба давало чёрные
+/// пятна (NaN в расчёте света на программном рендере). Без света стекло —
+/// просто цветная полупрозрачная плёнка, в нарисованном стиле так и надо.
+pub fn glass_unlit(mut materials: ResMut<Assets<StandardMaterial>>) {
+    let ids: Vec<_> = materials
+        .iter()
+        .filter(|(_, m)| matches!(m.alpha_mode, AlphaMode::Blend) && !m.unlit)
+        .map(|(id, _)| id)
+        .collect();
+    for id in ids {
+        if let Some(mut m) = materials.get_mut(id) {
+            m.unlit = true;
+        }
+    }
+}

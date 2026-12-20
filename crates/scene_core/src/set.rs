@@ -31,6 +31,10 @@ pub struct SceneDef {
     /// Актёры по имени (то же имя, что в `actors` сценария).
     pub actors: BTreeMap<String, ActorDef>,
     pub camera: ByFormat<CameraDef>,
+    /// Другие точки съёмки по имени («inside», «fire»…). Начальную можно
+    /// выбрать переменной окружения SCENE_VIEW.
+    #[serde(default)]
+    pub views: BTreeMap<String, ByFormat<CameraDef>>,
     /// Вид кадра: палитра, свет, постобработка. Пустой — «студийный» по умолчанию.
     #[serde(default)]
     pub look: crate::look::Look,
@@ -60,6 +64,9 @@ pub struct CameraDef {
     /// Направление от цели к камере (нормализуется).
     pub direction: V3,
     pub distance: f32,
+    /// Угол обзора по вертикали в градусах (по умолчанию 45).
+    #[serde(default)]
+    pub fov: Option<f32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -186,6 +193,12 @@ pub struct ActorDef {
     /// Скелет: `Humanoid(...)` — блочный человечек с суставами и жестами.
     #[serde(default)]
     pub rig: Option<crate::rig::Rig>,
+    /// Куда смотрит, градусы вокруг вертикали: 0 — в камеру (+Z), 90 — в +X.
+    #[serde(default)]
+    pub yaw: f32,
+    /// Поза в начале: стоит или сидит (на стуле, лавке, в кресле водителя).
+    #[serde(default)]
+    pub pose: crate::rig::Stance,
 }
 
 fn default_bubble() -> f32 {
@@ -209,6 +222,11 @@ pub fn scene_path(assets: &Path, scene: &str) -> PathBuf {
 }
 
 impl SceneDef {
+    /// Точка съёмки по имени; `None` или неизвестное имя — основная.
+    pub fn view(&self, name: Option<&str>) -> &ByFormat<CameraDef> {
+        name.and_then(|n| self.views.get(n)).unwrap_or(&self.camera)
+    }
+
     pub fn from_ron(text: &str) -> Result<Self, ron::error::SpannedError> {
         ron::Options::default()
             .with_default_extension(
@@ -254,6 +272,19 @@ impl SceneDef {
             if let Some(c) = fog.color.as_mut() {
                 out.push(("look.fog.color".into(), c));
             }
+        }
+        if let Some(sky) = self.look.sky.as_mut() {
+            out.push(("look.sky.top".into(), &mut sky.top));
+            out.push(("look.sky.horizon".into(), &mut sky.horizon));
+            if let Some(g) = sky.ground.as_mut() {
+                out.push(("look.sky.ground".into(), g));
+            }
+            if let Some(sun) = sky.sun.as_mut() {
+                out.push(("look.sky.sun.color".into(), &mut sun.color));
+            }
+        }
+        if let Some(c) = self.look.ambient_color.as_mut() {
+            out.push(("look.ambient_color".into(), c));
         }
         out
     }

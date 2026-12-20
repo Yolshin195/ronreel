@@ -17,6 +17,7 @@ bevy = { version = "0.20.1", default-features = false, features = [
     "std",
     "multi_threaded",
     "bevy_winit",
+    "jpeg",
     "x11",
     "default_font",
     "3d_bevy_render",

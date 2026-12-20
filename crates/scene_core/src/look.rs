@@ -142,6 +142,38 @@ pub struct VignetteDef {
 fn vignette_intensity() -> f32 { 0.35 }
 fn vignette_radius() -> f32 { 0.85 }
 
+/// Небо: купол с плавным переходом от зенита к горизонту и светящимся
+/// пятном солнца. Без неба фон — `background` сцены.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SkyDef {
+    /// Цвет в зените.
+    pub top: Paint,
+    /// Цвет у горизонта (с ним хорошо совпадает цвет тумана).
+    pub horizon: Paint,
+    /// Цвет ниже горизонта.
+    #[serde(default)]
+    pub ground: Option<Paint>,
+    /// Солнце на небе.
+    #[serde(default)]
+    pub sun: Option<SkySun>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SkySun {
+    /// Направление на солнце (от сцены к солнцу).
+    pub direction: crate::V3,
+    pub color: Paint,
+    /// Размер диска в градусах.
+    #[serde(default = "sun_size")]
+    pub size: f32,
+    /// Яркость диска (больше 1 — светится через bloom).
+    #[serde(default = "sun_glow")]
+    pub glow: f32,
+}
+
+fn sun_size() -> f32 { 3.0 }
+fn sun_glow() -> f32 { 6.0 }
+
 /// Обводка контуров, как в мультфильме.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct OutlineDef {
@@ -211,6 +243,12 @@ pub struct Look {
     pub camera: Option<CameraMotion>,
     #[serde(default = "default_outline")]
     pub outline: Option<OutlineDef>,
+    /// Небо-купол. Нет — фон сцены однотонный.
+    #[serde(default)]
+    pub sky: Option<SkyDef>,
+    /// Цвет рассеянного света (тени на закате — сиреневые, днём — голубоватые).
+    #[serde(default)]
+    pub ambient_color: Option<Paint>,
 }
 
 fn default_bloom() -> Option<BloomDef> { Some(BloomDef { intensity: bloom_intensity() }) }
@@ -238,6 +276,8 @@ impl Default for Look {
             soft_shadows: true,
             camera: default_camera(),
             outline: default_outline(),
+            sky: None,
+            ambient_color: None,
         }
     }
 }
