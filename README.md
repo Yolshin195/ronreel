@@ -20,7 +20,7 @@ Blender не нужен.
   (`look.rs`), живая анимация куба и реплик (`alive.rs`).
 - `assets/scenes/office.ron` — декорация: комната со столом, окном и лампой, свет в три точки, камера, актёры.
 - `assets/scenes/new_year.ron`, `assets/scenarios/new_year.ron` — новогодний ролик: ёлка с гирляндой, снег, подарки.
-- `assets/models/` — библиотека моделей glTF (`<имя>.glb`), пока пустая.
+- `assets/models/` — библиотека моделей glTF (`<имя>.glb`), собранных скриптами из `tools/models/` в Blender.
 - `assets/scenarios/first.ron` — первый ролик «Привет, начнём новую идею?», вертикальный 9:16.
 - `assets/scenarios/first_landscape.ron` — тот же ролик в горизонтальном 16:9.
 - `docs/new_year.gif` — новогодний ролик (сцена `new_year`), `docs/demo.gif` — первый ролик, `docs/*.png` — кадры и обложка.
@@ -74,7 +74,7 @@ SCENE_GIF=docs/demo.gif cargo run --release     # GIF для README
 - **GIF**: `SCENE_GIF_FPS` (12) и `SCENE_GIF_WIDTH` (480). Кадр рисуется
   вдвое крупнее и уменьшается фильтром Lanczos, поэтому текст читается.
   Одна общая палитра, а пиксели, которые почти не изменились, не
-  перерисовываются — новогодний ролик (18 с) весит ~5 МБ. Камера всё время
+  перерисовываются — новогодний ролик (18 с) весит ~5.5 МБ. Камера всё время
   чуть движется, поэтому GIF тяжелее, чем со статичной камерой; MP4 это
   не касается.
 
@@ -218,9 +218,18 @@ blender -b --python tools/models/preview.py -- assets/models/xmas_tree.glb previ
 ```
 
 Нужен Blender 4.x (на Ubuntu: `apt install blender python3-numpy`).
-Первая модель — новогодняя ёлка (`docs/models/xmas_tree.png`).
+Файлы `_*.py` — общие сборки (например `_gift.py` для подарков трёх цветов),
+сами в модели не превращаются.
 
-<p align="center"><img src="docs/models/xmas_tree.png" width="260" alt="Новогодняя ёлка, собранная скриптом в Blender"></p>
+Библиотека сейчас (21 модель):
+
+- **Офис:** `desk`, `monitor`, `keyboard`, `desk_lamp`, `mug`, `plant`,
+  `office_chair`, `bookshelf`.
+- **Новый год:** `xmas_tree`, `gift_red`, `gift_green`, `gift_blue`, `snowman`.
+- **Свалка идей:** `prop_calculator`, `prop_scroll`, `prop_book`,
+  `prop_alarm_clock`, `prop_board`, `prop_ghost`, `prop_tapes`, `prop_crate`.
+
+<p align="center"><img src="docs/models/library.png" width="700" alt="Все модели библиотеки, собранные скриптами в Blender"></p>
 
 ### Как сделать новую сцену
 
@@ -339,4 +348,4 @@ low-poly предмет из примитивов с подписью (`Calculat
 
 - `ShowSceneInScene` сейчас заглушка (экран с мини-сценой, которая собирается
   по частям). Настоящий вариант — вторая камера с рендером в текстуру.
-- Сделать модели Алексея и куба в `assets/models/`, собрать кадры в видео.
+- Модель Алексея со скелетом и анимациями вместо блочного человечка.

@@ -18,6 +18,11 @@ def reset_scene():
     bpy.ops.wm.read_factory_settings(use_empty=True)
 
 
+def palette(**colors):
+    """Материалы из hex-цветов: palette(wood="#8A5A3C") → {"wood": material}."""
+    return {k: material(k, hex_color(v)) for k, v in colors.items()}
+
+
 def material(name, color, roughness=0.8, emission=None, strength=1.0, metallic=0.0):
     """Материал из цвета sRGB (0..1). emission — цвет свечения, strength — сила."""
     m = bpy.data.materials.get(name)
@@ -90,17 +95,34 @@ def cone(name, r_bottom, r_top, height, z, verts=9, mat=None, bevel=0.0, jag=0.0
     return obj
 
 
-def cylinder(name, radius, height, z, verts=8, mat=None, bevel=0.0, x=0.0, y=0.0):
-    bpy.ops.mesh.primitive_cylinder_add(vertices=verts, radius=radius, depth=height, location=(x, y, z + height / 2))
+def cylinder(name, radius, height, z, verts=8, mat=None, bevel=0.0, x=0.0, y=0.0, r_top=None, segments=1):
+    """Цилиндр (или усечённый конус, если задан r_top), низ на высоте z."""
+    if r_top is None:
+        bpy.ops.mesh.primitive_cylinder_add(vertices=verts, radius=radius, depth=height, location=(x, y, z + height / 2))
+    else:
+        bpy.ops.mesh.primitive_cone_add(vertices=verts, radius1=radius, radius2=r_top, depth=height,
+                                        location=(x, y, z + height / 2))
     obj = bpy.context.active_object
     obj.name = name
     if mat:
-        finish(obj, mat, bevel)
+        finish(obj, mat, bevel, segments)
     return obj
 
 
-def ico(name, radius, loc, subdiv=1, mat=None):
-    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=subdiv, radius=radius, location=loc)
+def rotate(obj, rx=0.0, ry=0.0, rz=0.0, pivot=None):
+    """Повернуть объект (градусы) вокруг своей точки или вокруг pivot."""
+    from mathutils import Euler, Matrix
+    bpy.context.view_layer.update()  # иначе matrix_world может быть устаревшей
+    rot = Euler((math.radians(rx), math.radians(ry), math.radians(rz))).to_matrix().to_4x4()
+    p = Vector(pivot) if pivot is not None else obj.location.copy()
+    obj.matrix_world = Matrix.Translation(p) @ rot @ Matrix.Translation(-p) @ obj.matrix_world
+    return obj
+
+
+def torus(name, major, minor, loc, mat=None, rot=(0, 0, 0), major_seg=12, minor_seg=6):
+    bpy.ops.mesh.primitive_torus_add(major_radius=major, minor_radius=minor, major_segments=major_seg,
+                                     minor_segments=minor_seg, location=loc,
+                                     rotation=tuple(math.radians(a) for a in rot))
     obj = bpy.context.active_object
     obj.name = name
     if mat:
@@ -108,14 +130,42 @@ def ico(name, radius, loc, subdiv=1, mat=None):
     return obj
 
 
-def box(name, size, loc, mat=None, bevel=0.0, rot=(0, 0, 0)):
-    bpy.ops.mesh.primitive_cube_add(size=1, location=loc, rotation=rot)
+def leaf(name, length, width, loc, yaw, pitch, mat):
+    """Лист: сплющенный ромб-икосаэдр, вытянутый по направлению yaw/pitch."""
+    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1, radius=1.0, location=(0, 0, 0))
+    obj = bpy.context.active_object
+    obj.name = name
+    obj.scale = (length / 2, width / 2, width / 8)
+    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+    # смещаем, чтобы черенок был в начале координат
+    for v in obj.data.vertices:
+        v.co.x += length / 2
+    obj.rotation_euler = (0, -math.radians(pitch), math.radians(yaw))
+    obj.location = loc
+    finish(obj, mat)
+    return obj
+
+
+def ico(name, radius, loc, subdiv=1, mat=None, scale=(1, 1, 1)):
+    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=subdiv, radius=radius, location=loc)
+    obj = bpy.context.active_object
+    obj.name = name
+    obj.scale = scale
+    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+    if mat:
+        finish(obj, mat)
+    return obj
+
+
+def box(name, size, loc, mat=None, bevel=0.0, rot=(0, 0, 0), segments=1):
+    """Коробка размером size (x, y, z) с центром в loc; rot — градусы."""
+    bpy.ops.mesh.primitive_cube_add(size=1, location=loc, rotation=tuple(math.radians(a) for a in rot))
     obj = bpy.context.active_object
     obj.name = name
     obj.scale = size
-    bpy.ops.object.transform_apply(scale=True)
+    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
     if mat:
-        finish(obj, mat, bevel)
+        finish(obj, mat, bevel, segments)
     return obj
 
 
