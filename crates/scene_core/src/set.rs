@@ -247,6 +247,9 @@ impl SceneDef {
                 }
             }
         }
+        if let Some(c) = self.look.outline.as_mut().and_then(|o| o.color.as_mut()) {
+            out.push(("look.outline.color".into(), c));
+        }
         if let Some(fog) = self.look.fog.as_mut() {
             if let Some(c) = fog.color.as_mut() {
                 out.push(("look.fog.color".into(), c));

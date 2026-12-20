@@ -142,6 +142,24 @@ pub struct VignetteDef {
 fn vignette_intensity() -> f32 { 0.35 }
 fn vignette_radius() -> f32 { 0.85 }
 
+/// Обводка контуров, как в мультфильме.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OutlineDef {
+    /// Толщина в метрах.
+    #[serde(default = "outline_width")]
+    pub width: f32,
+    /// Цвет; по умолчанию тёмно-синий.
+    #[serde(default)]
+    pub color: Option<Paint>,
+}
+
+fn outline_width() -> f32 { 0.012 }
+
+impl OutlineDef {
+    /// Цвет обводки по умолчанию: не чёрный, а глубокий тёмно-синий — мягче.
+    pub const DEFAULT_COLOR: V3 = (0.07, 0.08, 0.13);
+}
+
 /// Живая камера: медленный наезд и лёгкое «дыхание», как у оператора.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct CameraMotion {
@@ -191,6 +209,8 @@ pub struct Look {
     pub soft_shadows: bool,
     #[serde(default = "default_camera")]
     pub camera: Option<CameraMotion>,
+    #[serde(default = "default_outline")]
+    pub outline: Option<OutlineDef>,
 }
 
 fn default_bloom() -> Option<BloomDef> { Some(BloomDef { intensity: bloom_intensity() }) }
@@ -200,6 +220,7 @@ fn default_vignette() -> Option<VignetteDef> {
     Some(VignetteDef { intensity: vignette_intensity(), radius: vignette_radius() })
 }
 fn default_camera() -> Option<CameraMotion> { Some(CameraMotion::default()) }
+fn default_outline() -> Option<OutlineDef> { Some(OutlineDef { width: outline_width(), color: None }) }
 fn yes() -> bool { true }
 
 impl Default for Look {
@@ -216,6 +237,7 @@ impl Default for Look {
             ao: true,
             soft_shadows: true,
             camera: default_camera(),
+            outline: default_outline(),
         }
     }
 }
@@ -253,6 +275,11 @@ impl Look {
                 errors.push("look.vignette: intensity 0..1, radius > 0".into());
             }
         }
+        if let Some(o) = &self.outline {
+            if !(o.width > 0.0 && o.width < 0.2) {
+                errors.push("look.outline: width от 0 до 0.2 м".into());
+            }
+        }
         if !(self.grading.saturation >= 0.0 && self.grading.contrast > 0.0) {
             errors.push("look.grading: saturation >= 0, contrast > 0".into());
         }
@@ -275,17 +302,18 @@ mod tests {
         let l: Look = opts().from_str("()").unwrap();
         assert_eq!(l, Look::default());
         assert!(l.bloom.is_some() && l.fog.is_some() && l.dof.is_some() && l.vignette.is_some());
-        assert!(l.ao && l.soft_shadows && l.camera.is_some());
+        assert!(l.ao && l.soft_shadows && l.camera.is_some() && l.outline.is_some());
         assert!(l.validate().is_empty());
     }
 
     #[test]
     fn effects_can_be_tuned_and_turned_off() {
         let l: Look = opts()
-            .from_str("(bloom: None, dof: (aperture: 5.6), fog: (start: 4.0, end: 20.0, color: \"#102030\"), camera: None)")
+            .from_str("(bloom: None, dof: (aperture: 5.6), fog: (start: 4.0, end: 20.0, color: \"#102030\"), camera: None, outline: (width: 0.02))")
             .unwrap();
         assert_eq!(l.bloom, None);
         assert_eq!(l.camera, None);
+        assert_eq!(l.outline.as_ref().unwrap().width, 0.02);
         assert_eq!(l.dof.unwrap().aperture, 5.6);
         assert_eq!(l.fog.as_ref().unwrap().start, 4.0);
         assert!(l.vignette.is_some());

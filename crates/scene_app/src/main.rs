@@ -9,6 +9,7 @@ mod frame;
 mod gif;
 mod humanoid;
 mod models;
+mod outline;
 mod look;
 mod record;
 mod player;
@@ -132,6 +133,18 @@ fn main() {
         .insert_resource(UiScale(1.0))
         .insert_resource(look::shadow_map())
         .insert_resource(models::ModelLibrary::scan(&assets_path))
+        .insert_resource(outline::Outline {
+            width: scene_def.look.outline.as_ref().map(|o| o.width).unwrap_or(0.0),
+            color: scene::srgb(
+                scene_def
+                    .look
+                    .outline
+                    .as_ref()
+                    .and_then(|o| o.color.as_ref().map(|c| c.rgb()))
+                    .unwrap_or(scene_core::look::OutlineDef::DEFAULT_COLOR),
+            ),
+            material: None,
+        })
         .insert_resource(scene::Layout::new(
             scenario.format.is_vertical(),
             scene_def
@@ -148,6 +161,7 @@ fn main() {
         .add_plugins(player::ScenarioPlugin { scenario })
         .add_systems(PreStartup, models::preload)
         .add_systems(Update, models::fit_models)
+        .add_systems(PostUpdate, outline::add_outlines)
         .add_systems(PostUpdate, (shots::take_shots, record::record))
         .add_systems(First, (frame::fit_to_monitor, frame::lock_aspect, frame::letterbox).chain())
         .run();
