@@ -212,7 +212,18 @@ fn rpc(bridge: &Bridge, scripts: &Scripts, msg: &Value) -> Option<Value> {
 /// Скрипты общие с панелью в окне игры: «Стоп» там останавливает и их.
 pub fn start(bridge: Bridge, scripts: Scripts, port: u16) -> Result<String, String> {
     let addr = format!("127.0.0.1:{port}");
-    let server = tiny_http::Server::http(&addr).map_err(|e| format!("MCP: не открыть {addr}: {e}"))?;
+    // После перезапуска на другой карте порт может освободиться не сразу.
+    let mut tries = 0;
+    let server = loop {
+        match tiny_http::Server::http(&addr) {
+            Ok(s) => break s,
+            Err(_) if tries < 30 => {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            Err(e) => return Err(format!("MCP: не открыть {addr}: {e}")),
+        }
+    };
     std::thread::spawn(move || {
         for mut req in server.incoming_requests() {
             let bridge = bridge.clone();

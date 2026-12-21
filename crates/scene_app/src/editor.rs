@@ -74,13 +74,17 @@ struct Entry {
 }
 
 /// Что нажали в панели; делается в обычной системе, где доступна сцена.
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug)]
 enum Do {
     Play,
     Stop,
     Restart,
     Format(Format),
     Fullscreen,
+    /// Перезапустить игру на этой карте.
+    OpenMap(String),
+    /// Записать открытый сценарий RON в видео.
+    Record,
 }
 
 #[derive(Resource)]
@@ -110,6 +114,18 @@ pub struct Editor {
     played: Option<Played>,
     /// Строки редактора, которые сейчас исполняются (с нуля).
     highlight: Vec<usize>,
+    /// Карты из assets/scenes.
+    maps: Vec<String>,
+    /// Карта сценария RON (для подписи в списке), по имени файла.
+    ron_maps: std::collections::HashMap<String, String>,
+    /// Сценарий просит другую карту — показать кнопку «Открыть карту».
+    need_map: Option<String>,
+    /// Повторный щелчок по карте при несохранённых правках.
+    confirm_map: Option<String>,
+    /// Что передать при перезапуске как было (`--port N`, `--no-mcp`).
+    pub keep_args: Vec<String>,
+    /// Идёт запись ролика.
+    recording: Option<crate::launch::Recording>,
 }
 
 /// Текст, который нажали «Играть», и где в нём шаги.
@@ -141,6 +157,12 @@ impl Editor {
             autoplay: std::env::var("SCENE_EDITOR_PLAY").ok().and_then(|s| s.parse().ok()),
             played: None,
             highlight: vec![],
+            maps: vec![],
+            ron_maps: Default::default(),
+            need_map: None,
+            confirm_map: None,
+            keep_args: vec![],
+            recording: None,
         };
         ed.rescan();
         if let Some(path) = edit {
@@ -169,7 +191,21 @@ impl Editor {
             names.sort();
             files.extend(names.into_iter().map(|name| Entry { kind, name }));
         }
+        self.ron_maps = files
+            .iter()
+            .filter(|f| f.kind == Kind::Ron)
+            .filter_map(|f| {
+                let text = std::fs::read_to_string(self.path(Kind::Ron, &f.name)).ok()?;
+                Some((f.name.clone(), Scenario::from_ron(&text).ok()?.scene))
+            })
+            .collect();
         self.files = files;
+        self.maps = crate::launch::scenes(&self.assets);
+    }
+
+    /// Открытый файл на диске (для `--edit` при перезапуске).
+    fn current_path(&self) -> Option<PathBuf> {
+        self.on_disk.then(|| self.path(self.kind, &self.name))
     }
 
     /// `--edit scripts/evening.rhai`, `assets/scenarios/x.ron` или полный путь.
@@ -199,6 +235,7 @@ impl Editor {
     }
 
     fn load(&mut self, kind: Kind, name: String, text: String, on_disk: bool) {
+        self.need_map = None;
         self.kind = kind;
         self.name = name;
         self.on_disk = on_disk;
@@ -462,17 +499,46 @@ fn panel(
             ui.separator();
 
             let mut pick = None;
-            egui::ScrollArea::vertical().id_salt("files").max_height(240.0).show(ui, |ui| {
+            let mut map_pick = None;
+            egui::ScrollArea::vertical().id_salt("files").max_height(300.0).show(ui, |ui| {
+                ui.label(egui::RichText::new("Карты").strong());
+                ui.horizontal_wrapped(|ui| {
+                    for m in &ed.maps {
+                        let current = *m == ed.scene;
+                        if ui.selectable_label(current, m).on_hover_text("Перезапустить игру на этой карте").clicked()
+                            && !current
+                        {
+                            map_pick = Some(m.clone());
+                        }
+                    }
+                });
                 for (kind, title) in [(Kind::Ron, "RON — сценарии"), (Kind::Rhai, "Rhai — скрипты")] {
                     ui.label(egui::RichText::new(title).strong());
                     for f in ed.files.iter().filter(|f| f.kind == kind) {
                         let current = ed.on_disk && ed.kind == f.kind && ed.name == f.name;
-                        if ui.selectable_label(current, format!("   {}.{}", f.name, kind.ext())).clicked() && !current {
+                        // У сценария для другой карты — её имя рядом.
+                        let map = ed.ron_maps.get(&f.name).filter(|m| kind == Kind::Ron && **m != ed.scene);
+                        let label = match map {
+                            Some(m) => format!("   {}.{}   · карта {m}", f.name, kind.ext()),
+                            None => format!("   {}.{}", f.name, kind.ext()),
+                        };
+                        if ui.selectable_label(current, label).clicked() && !current {
                             pick = Some(f.clone());
                         }
                     }
                 }
             });
+            if let Some(m) = map_pick {
+                if ed.dirty() && ed.confirm_map.as_ref() != Some(&m) {
+                    ed.error(format!(
+                        "В «{}» есть несохранённые правки. Сохрани или щёлкни карту «{m}» ещё раз — правки пропадут.",
+                        ed.name
+                    ));
+                    ed.confirm_map = Some(m);
+                } else {
+                    ed.queue.push(Do::OpenMap(m));
+                }
+            }
             if let Some(f) = pick {
                 if ed.dirty() && ed.confirm.as_ref() != Some(&f) {
                     ed.error(format!("В «{}» есть несохранённые правки. Щёлкни «{}» ещё раз, чтобы открыть без сохранения.", ed.name, f.name));
@@ -510,7 +576,25 @@ fn panel(
                 if ui.button("⟲ Заново").on_hover_text("Сцена в начало и снова «Играть»").clicked() {
                     ed.queue.push(Do::Restart);
                 }
+                let rec = match &ed.recording {
+                    Some(r) => format!("Пишу видео… {} с", r.seconds()),
+                    None => "Записать видео".to_string(),
+                };
+                let can = ed.kind == Kind::Ron && ed.recording.is_none();
+                let hint = if ed.kind == Kind::Ron {
+                    "Видео 9:16 или 16:9 в папку out/ (отдельным окном)"
+                } else {
+                    "Записать можно сценарий RON; скрипт Rhai играет только в живом окне"
+                };
+                if ui.add_enabled(can, egui::Button::new(rec)).on_hover_text(hint).on_disabled_hover_text(hint).clicked() {
+                    ed.queue.push(Do::Record);
+                }
             });
+            if let Some(m) = ed.need_map.clone() {
+                if ui.button(format!("Открыть карту «{m}»")).on_hover_text("Игра перезапустится на этой карте с этим файлом").clicked() {
+                    ed.queue.push(Do::OpenMap(m));
+                }
+            }
 
             // Сообщения и ошибки.
             egui::Frame::group(ui.style()).show(ui, |ui| {
@@ -573,6 +657,59 @@ fn panel(
         ed.queue.push(Do::Play);
     }
     Ok(())
+}
+
+/// Перезапуск игры на карте `map` с открытым файлом. Правки сохраняются,
+/// если файл уже есть на диске.
+fn open_map(ed: &mut Editor, map: &str, vertical: bool) {
+    if ed.on_disk && ed.dirty() {
+        ed.save();
+    }
+    // Сценарий RON — в своём формате кадра.
+    let vertical = match ed.kind {
+        Kind::Ron => Scenario::from_ron(&ed.text).map(|s| s.format.is_vertical()).unwrap_or(vertical),
+        Kind::Rhai => vertical,
+    };
+    if let Some(r) = ed.recording.take() {
+        ed.info(format!("Запись {} продолжится сама.", r.video.display()));
+    }
+    let err = crate::launch::relaunch(crate::launch::Relaunch {
+        scene: map,
+        vertical,
+        edit: ed.current_path(),
+        keep: &ed.keep_args,
+    });
+    ed.error(err);
+}
+
+/// Запись открытого сценария RON в видео отдельным процессом.
+fn record(ed: &mut Editor) {
+    if ed.kind != Kind::Ron {
+        ed.error("Записать можно сценарий RON; скрипт Rhai играет только в живом окне.");
+        return;
+    }
+    if let Err(e) = Scenario::from_ron(&ed.text) {
+        ed.error(format!("RON: {e}"));
+        return;
+    }
+    let path = ed.path(Kind::Ron, &ed.name);
+    if ed.dirty() || !path.exists() {
+        ed.on_disk = ed.on_disk && path.exists();
+        ed.save();
+        if ed.dirty() {
+            return; // не сохранилось — ошибка уже в логе
+        }
+    }
+    match crate::launch::Recording::start(&ed.assets, &path, &ed.name) {
+        Ok(r) => {
+            ed.info(format!(
+                "Записываю {}: откроется отдельное окно, оно закроется само. Игру можно не трогать.",
+                r.video.display()
+            ));
+            ed.recording = Some(r);
+        }
+        Err(e) => ed.error(e),
+    }
 }
 
 /// Сцена, к которой относится сценарий: открытая или с той же картой
@@ -641,6 +778,17 @@ fn apply(
         },
         _ => vec![],
     };
+    // Как идёт запись ролика.
+    if let Some(res) = ed.recording.as_mut().and_then(|r| r.poll()) {
+        let r = ed.recording.take().unwrap();
+        match res {
+            Ok(()) => {
+                ed.info(format!("Видео готово ({} с): {}", r.seconds(), r.video.display()));
+                r.reveal();
+            }
+            Err(e) => ed.error(format!("Запись: {e}")),
+        }
+    }
     if let Some(t) = ed.autoplay {
         if player.time >= t {
             ed.autoplay = None;
@@ -675,6 +823,8 @@ fn apply(
                 play(&mut ed, &link, &mut live, &mut player, &mut spec, &mut aspect, &mut world);
             }
             Do::Play => play(&mut ed, &link, &mut live, &mut player, &mut spec, &mut aspect, &mut world),
+            Do::OpenMap(m) => open_map(&mut ed, &m, spec.format.is_vertical()),
+            Do::Record => record(&mut ed),
         }
     }
 }
@@ -711,7 +861,9 @@ fn play(
             let other = match scene_for(ed, spec, &sc) {
                 Ok(o) => o,
                 Err(e) => {
-                    ed.error(e);
+                    let exists = ed.maps.contains(&sc.scene);
+                    ed.error(if exists { format!("Сценарий для карты «{}» — нажми «Открыть карту».", sc.scene) } else { e });
+                    ed.need_map = exists.then(|| sc.scene.clone());
                     return;
                 }
             };

@@ -235,9 +235,11 @@ fn spawn_hud(
     assets: Res<SceneAssets>,
     shots: Option<Res<crate::shots::Shots>>,
     rec: Option<Res<crate::record::Recorder>>,
+    live: Option<Res<crate::live::Live>>,
 ) {
-    // В кадрах для ролика служебной строки быть не должно.
-    if shots.is_some() || rec.is_some() {
+    // В кадрах для ролика служебной строки быть не должно; в живом режиме
+    // своя подсказка внизу.
+    if shots.is_some() || rec.is_some() || live.is_some() {
         return;
     }
     commands.spawn((

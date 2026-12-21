@@ -9,6 +9,7 @@ mod editor;
 mod frame;
 mod gif;
 mod humanoid;
+mod launch;
 mod live;
 mod mcp;
 mod models;
@@ -286,7 +287,15 @@ fn main() {
         }
         if let (Some(link), Some(scene), false) = (link, &args.play, std::env::var("SCENE_NO_PANEL").is_ok()) {
             app.insert_resource(link)
-                .insert_resource(editor::Editor::new(assets_path.clone(), scene.clone(), args.edit.clone()))
+                .insert_resource({
+                    let mut ed = editor::Editor::new(assets_path.clone(), scene.clone(), args.edit.clone());
+                    // При смене карты из панели — тот же порт MCP.
+                    ed.keep_args = match args.mcp_port {
+                        Some(p) => vec!["--port".into(), p.to_string()],
+                        None => vec!["--no-mcp".into()],
+                    };
+                    ed
+                })
                 .add_plugins(editor::EditorPlugin);
         }
     }
