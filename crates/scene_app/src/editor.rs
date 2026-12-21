@@ -106,6 +106,20 @@ pub struct Editor {
     confirm: Option<Entry>,
     /// Для проверок без мыши: SCENE_EDITOR_PLAY=секунды — нажать «Играть».
     autoplay: Option<f32>,
+    /// Что играет сейчас (для подсветки строки).
+    played: Option<Played>,
+    /// Строки редактора, которые сейчас исполняются (с нуля).
+    highlight: Vec<usize>,
+}
+
+/// Текст, который нажали «Играть», и где в нём шаги.
+struct Played {
+    text: String,
+    /// Время сцены при нажатии.
+    start: f32,
+    /// RON: (начало, конец, строка) каждого шага сценария. У Rhai пусто —
+    /// строку сообщает сам скрипт.
+    steps: Vec<(f32, f32, usize)>,
 }
 
 impl Editor {
@@ -125,6 +139,8 @@ impl Editor {
             queue: vec![],
             confirm: None,
             autoplay: std::env::var("SCENE_EDITOR_PLAY").ok().and_then(|s| s.parse().ok()),
+            played: None,
+            highlight: vec![],
         };
         ed.rescan();
         if let Some(path) = edit {
@@ -262,6 +278,37 @@ fn rel(p: &std::path::Path) -> String {
 
 fn valid_name(name: &str) -> bool {
     !name.is_empty() && name.len() <= 64 && name.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '-')
+}
+
+/// Строка (с нуля) каждого шага в тексте RON: по порядку вхождений `(at:`
+/// после `steps:`, без комментариев. Если число не сошлось с числом шагов,
+/// подсветки просто не будет.
+fn step_lines(text: &str) -> Vec<usize> {
+    let mut lines = vec![];
+    let mut in_steps = false;
+    for (i, line) in text.lines().enumerate() {
+        let code = line.split("//").next().unwrap_or("");
+        let flat: String = code.chars().filter(|c| !c.is_whitespace()).collect();
+        if !in_steps {
+            if flat.contains("steps:") {
+                in_steps = true;
+            } else {
+                continue;
+            }
+        }
+        lines.extend(std::iter::repeat_n(i, flat.matches("(at:").count()));
+    }
+    lines
+}
+
+/// Какие строки подсветить в момент `t` от начала: шаги, которые идут
+/// сейчас (мгновенные — хотя бы 0.6 с, чтобы было видно).
+fn active_lines(steps: &[(f32, f32, usize)], t: f32) -> Vec<usize> {
+    let mut v: Vec<usize> =
+        steps.iter().filter(|(a, e, _)| *a <= t && t < e.max(a + 0.6)).map(|(_, _, l)| *l).collect();
+    v.sort_unstable();
+    v.dedup();
+    v
 }
 
 /// Заготовка нового файла под открытую сцену.
@@ -480,13 +527,36 @@ fn panel(
             });
 
             // Редактор кода — всё оставшееся место.
+            // Строки, которые сейчас исполняются, — с жёлтым фоном.
+            let hl = ed.highlight.clone();
+            let mut layouter = |ui: &egui::Ui, buf: &dyn egui::TextBuffer, wrap: f32| {
+                let font = egui::TextStyle::Monospace.resolve(ui.style());
+                let color = ui.visuals().widgets.inactive.text_color();
+                let mut job = egui::text::LayoutJob::default();
+                for (i, line) in buf.as_str().split_inclusive('\n').enumerate() {
+                    let on = hl.binary_search(&i).is_ok();
+                    job.append(
+                        line,
+                        0.0,
+                        egui::TextFormat {
+                            font_id: font.clone(),
+                            color: if on { egui::Color32::BLACK } else { color },
+                            background: if on { egui::Color32::from_rgb(250, 210, 90) } else { egui::Color32::TRANSPARENT },
+                            ..Default::default()
+                        },
+                    );
+                }
+                job.wrap.max_width = wrap;
+                ui.painter().layout_job(job)
+            };
             egui::ScrollArea::both().id_salt("code").auto_shrink([false, false]).show(ui, |ui| {
                 ui.add_sized(
                     ui.available_size(),
                     egui::TextEdit::multiline(&mut ed.text)
                         .code_editor()
                         .desired_width(f32::INFINITY)
-                        .lock_focus(true),
+                        .lock_focus(true)
+                        .layouter(&mut layouter),
                 );
             });
         })
@@ -546,8 +616,10 @@ fn apply(
     mut world: Stage,
 ) {
     // Как идёт скрипт из панели.
+    let mut script_line = None;
     if let Some(id) = ed.run {
         if let Some(v) = link.scripts.status(id) {
+            script_line = v["line"].as_u64().map(|l| l as usize);
             if v["done"] == true {
                 for line in v["output"].as_array().into_iter().flatten().filter_map(Value::as_str) {
                     ed.info(format!("print: {line}"));
@@ -557,9 +629,18 @@ fn apply(
                     None => ed.info("Скрипт закончился."),
                 }
                 ed.run = None;
+                ed.played = None;
             }
         }
     }
+    // Подсветка: только пока в редакторе тот же текст, что играет.
+    ed.highlight = match &ed.played {
+        Some(p) if p.text == ed.text => match ed.kind {
+            Kind::Rhai => script_line.map(|l| vec![l.saturating_sub(1)]).unwrap_or_default(),
+            Kind::Ron => active_lines(&p.steps, player.time - p.start),
+        },
+        _ => vec![],
+    };
     if let Some(t) = ed.autoplay {
         if player.time >= t {
             ed.autoplay = None;
@@ -584,6 +665,7 @@ fn apply(
                 let steps = player.timeline.drop_pending();
                 freeze(&mut world, &mut live, player.time);
                 ed.run = None;
+                ed.played = None;
                 ed.info(format!("Стоп: скриптов остановлено {scripts}, шагов снято {steps}."));
             }
             Do::Restart => {
@@ -615,6 +697,7 @@ fn play(
             let bridge = crate::mcp::Bridge { tx: link.tx.clone() };
             let v = link.scripts.run(bridge, ed.text.clone(), std::time::Duration::ZERO);
             ed.run = v["id"].as_u64();
+            ed.played = Some(Played { text: ed.text.clone(), start: player.time, steps: vec![] });
             ed.info(format!("Играет скрипт {}.rhai", ed.name));
         }
         Kind::Ron => {
@@ -633,7 +716,7 @@ fn play(
                 }
             };
             let def = other.unwrap_or_else(|| spec.def.clone());
-            let expanded = match Director::expand(&sc, &def) {
+            let (expanded, origin) = match Director::expand_traced(&sc, &def) {
                 Ok(s) => s,
                 Err(e) => {
                     ed.error(e);
@@ -666,6 +749,28 @@ fn play(
             player.timeline = Timeline::new(&shifted);
             player.length = now + sc.length();
             ed.run = None;
+            // Где в тексте каждый шаг и когда он кончается (с учётом путей,
+            // которые режиссёр построил из WalkTo и Sit).
+            let lines = step_lines(&ed.text);
+            let steps = if lines.len() == sc.steps.len() {
+                sc.steps
+                    .iter()
+                    .enumerate()
+                    .map(|(i, st)| {
+                        let end = expanded
+                            .steps
+                            .iter()
+                            .zip(&origin)
+                            .filter(|(_, o)| **o == i)
+                            .map(|(e, _)| e.end())
+                            .fold(st.at, f32::max);
+                        (st.at, end, lines[i])
+                    })
+                    .collect()
+            } else {
+                vec![]
+            };
+            ed.played = Some(Played { text: ed.text.clone(), start: now, steps });
             ed.info(format!("Играет «{}», {:.1} с.", sc.title, sc.length()));
         }
     }
@@ -774,6 +879,30 @@ mod tests {
         assert!(expanded.validate_with_scene(&def).is_empty());
         let rhai = template(Kind::Rhai, "camper", &def, "aleksey");
         rhai::Engine::new().compile(&rhai).expect("шаблон Rhai компилируется");
+    }
+
+    #[test]
+    fn step_lines_follow_the_text() {
+        let text = include_str!("../../../assets/scenarios/camper_workday.ron");
+        let sc = Scenario::from_ron(text).unwrap();
+        let lines = step_lines(text);
+        assert_eq!(lines.len(), sc.steps.len());
+        let src: Vec<&str> = text.lines().collect();
+        assert!(src[lines[0]].contains("Zoom"));
+        assert!(src[*lines.last().unwrap()].contains("Nod"));
+        // во время прогулки к костру (WalkTo/Sit) подсвечен шаг Sit
+        let def = camper_inside();
+        let (ex, origin) = Director::expand_traced(&sc, &def).unwrap();
+        let sit = sc.steps.iter().position(|s| matches!(s.action, scene_core::Action::Sit { .. })).unwrap();
+        let end = ex.steps.iter().zip(&origin).filter(|(_, o)| **o == sit).map(|(e, _)| e.end()).fold(0.0, f32::max);
+        assert!(end > sc.steps[sit].at + 3.0, "путь к костру длинный");
+        let steps = vec![(sc.steps[sit].at, end, lines[sit])];
+        assert_eq!(active_lines(&steps, sc.steps[sit].at + 2.0), vec![lines[sit]]);
+        assert!(active_lines(&steps, end + 1.0).is_empty());
+    }
+
+    fn camper_inside() -> SceneDef {
+        SceneDef::load(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/scenes/camper_inside.ron")).unwrap()
     }
 
     #[test]

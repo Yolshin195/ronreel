@@ -1,7 +1,7 @@
 //! Проверка без окна: сценарий (assets/scenarios/*.ron) или сцена
 //! (assets/scenes/*.ron). Печатает ошибки, timeline и недостающие модели.
 //!
-//! `cargo run -p scene_core --bin scenario-check -- assets/scenarios/first.ron`
+//! `cargo run -p scene_core --bin scenario-check -- assets/scenarios/camper_workday.ron`
 //! `cargo run -p scene_core --bin scenario-check -- assets/scenes/office.ron`
 //! Код выхода: 0 — всё хорошо, 1 — файл не читается, 2 — ошибки проверки.
 
@@ -30,7 +30,7 @@ fn check_scene(scene: &SceneDef, assets: &Path) -> Vec<String> {
 }
 
 fn main() {
-    let path = std::env::args().nth(1).unwrap_or_else(|| "assets/scenarios/first.ron".into());
+    let path = std::env::args().nth(1).unwrap_or_else(|| "assets/scenarios/camper_workday.ron".into());
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| fail(&format!("{path}: {e}")));
     // assets/<scenarios|scenes>/x.ron -> assets/
     let assets = Path::new(&path).parent().and_then(Path::parent).unwrap_or(Path::new("assets"));

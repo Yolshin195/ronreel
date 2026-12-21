@@ -168,7 +168,7 @@ SceneDef(
         ),
         // Крупно у костра.
         "fire": (
-            vertical: (target: (3.1, 0.95, -4.6), direction: (0.79, 0.18, 0.57), distance: 3.8, fov: 45.0),
+            vertical: (target: (2.9, 0.8, -4.2), direction: (0.79, 0.2, 0.57), distance: 4.8, fov: 50.0),
             landscape: (target: (3.1, 0.95, -4.6), direction: (0.79, 0.18, 0.57), distance: 3.8, fov: 45.0),
         ),
         // С мостков назад на лагерь и дом.

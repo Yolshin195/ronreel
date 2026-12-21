@@ -21,19 +21,20 @@ Blender не нужен.
 - `assets/scenes/office.ron` — декорация: комната со столом, окном и лампой, свет в три точки, камера, актёры.
 - `assets/scenes/new_year.ron`, `assets/scenarios/new_year.ron` — новогодний ролик: ёлка с гирляндой, снег, подарки.
 - `assets/models/` — библиотека моделей glTF (`<имя>.glb`), собранных скриптами из `tools/models/` в Blender.
-- `assets/scenarios/first.ron` — первый ролик «Привет, начнём новую идею?», вертикальный 9:16.
-- `assets/scenarios/first_landscape.ron` — тот же ролик в горизонтальном 16:9.
-- `docs/new_year.gif` — новогодний ролик (сцена `new_year`), `docs/demo.gif` — первый ролик, `docs/*.png` — кадры и обложка.
+- `assets/scenarios/camper_workday.ron` — ролик на карте с домом на колёсах: работает, встаёт, выходит к костру.
+- `assets/scenarios/camper_preview.ron` — просмотр карты без сюжета (точку съёмки задаёт `SCENE_VIEW`).
+- `assets/scripts/*.rhai` — сценки кодом для живого режима: `tour`, `firewood`, `river`, `evening`.
+- `docs/new_year.gif` — новогодний ролик (сцена `new_year`), `docs/camper/` — кадры карты и панели.
 - `skills/` — навыки для Claude: сценарист и декоратор сцен.
 - `assets/fonts/DejaVuSans.ttf` — шрифт с кириллицей (встроенный шрифт Bevy её не рисует).
 
 ## Запуск
 
 ```bash
-cargo run --release                          # окно со сценой (first.ron)
+cargo run --release                          # окно с роликом camper_workday.ron
 cargo run --release -- путь/к/другому.ron
 cargo test --workspace                       # все тесты (RON, timeline, сцена, GIF)
-cargo run -p scene_core --bin scenario-check -- assets/scenarios/first.ron   # проверка без окна
+cargo run -p scene_core --bin scenario-check -- assets/scenarios/camper_workday.ron   # проверка без окна
 ```
 
 `cargo run` из корня запускает проигрыватель: он указан в `default-members`
@@ -53,23 +54,23 @@ SCENE_SHOTS=4.5,8.5,14.5 SCENE_SHOTS_DIR=shots cargo run --release
 ## Видео, обложка и GIF
 
 ```bash
-SCENE_VIDEO=out/first.mp4 cargo run --release   # видео + out/first_cover.png
+SCENE_VIDEO=out/workday.mp4 cargo run --release   # видео + out/workday_cover.png
 SCENE_COVER=out/cover.png cargo run --release   # только обложка
-SCENE_GIF=docs/demo.gif cargo run --release     # GIF для README
+SCENE_GIF=docs/workday.gif cargo run --release   # GIF для README
 ```
 
 - **Видео** пишется в полном размере кадра (1080x1920 для вертикали),
   `SCENE_VIDEO_FPS` (по умолчанию 30). Нужен `ffmpeg` в PATH
   (`brew install ffmpeg`). Время сцены идёт ровными шагами, поэтому видео
   плавное даже на медленной машине.
-- **Обложка** (превью) сохраняется рядом с видео: `first_cover.png`, того же
+- **Обложка** (превью) сохраняется рядом с видео: `workday_cover.png`, того же
   размера, что видео. Кадр и надпись задаются в сценарии:
   `cover: (at: 10.6, title: "Начнём новую идею?")`. Без поля — кадр на 60%
   длины с названием ролика, `title: ""` — без надписи. Обложка также
-  вшита в MP4 как cover art. Пример — `docs/cover.png`.
+  вшита в MP4 как cover art.
 - **Instagram** вшитую обложку не читает: по умолчанию берёт кадр из видео.
   При публикации Reels нажмите «Изменить обложку» → «Добавить из фотопленки»
-  и выберите `first_cover.png`. YouTube Shorts обложку из файла тоже не
+  и выберите `workday_cover.png`. YouTube Shorts обложку из файла тоже не
   берёт: там кадр выбирается в приложении.
 - **GIF**: `SCENE_GIF_FPS` (12) и `SCENE_GIF_WIDTH` (480). Кадр рисуется
   вдвое крупнее и уменьшается фильтром Lanczos, поэтому текст читается.
@@ -306,7 +307,7 @@ low-poly предмет из примитивов с подписью (`Calculat
 `AlarmClock`, `Board`, `Ghost`, `Tapes`, `Crate`; описаны в
 `scene_core::props`). `PushPile` сдвигает кучу в сторону, предметы
 кувыркаются, подписи гаснут. `NewIdea` достаёт новую идею: светящаяся
-карточка вылетает от куба и встаёт в центр кадра. В `first.ron` и
+карточка вылетает от куба и встаёт в центр кадра. В
 `new_year.ron` так и сделано: камера проезжает по куче, куб предлагает
 что-нибудь доделать, Алексей пожимает плечами, отодвигает кучу (`PushAside`)
 и радуется новой идее.
@@ -443,6 +444,11 @@ Claude Desktop (через мост `mcp-remote`, нужен Node.js), в
   замирают; «⟲ Заново» — сцена в начало и тот же текст снова;
 - ошибки разбора RON (строка и колонка), проверки сценария и ошибки скрипта —
   красным под кнопками.
+- пока играет, строка, которая исполняется, подсвечена жёлтым: в RON — шаги,
+  которые идут сейчас (у `WalkTo` и `Sit` — пока актёр идёт), в Rhai —
+  оператор, на котором скрипт (например, `wait_idle`, пока актёр идёт).
+  Подсветка живёт только в панели: RON сверяется со временем шагов, Rhai
+  сообщает строку встроенным отладчиком; движок о ней не знает.
 
 Сценарий для другой сцены с той же картой (например, `camper_workday.ron` —
 сцена `camper_inside`) играет и в `--play camper`: актёры встают как в его сцене.
@@ -472,7 +478,15 @@ cut("fire");
 `wait_idle(a)`, `wait_all()`, `state()`, `print(x)`. Каждая команда
 возвращает, через сколько секунд закончится: `wait(walk("cube", "dock_end"))`.
 Ошибки (нет места, место занято, не дойти) возвращаются с понятным текстом.
-Пример целиком — `assets/scripts/evening.rhai`.
+Примеры в `assets/scripts` (запускаются из панели или `--script`):
+
+- `tour.rhai` — камера обходит все точки съёмки: `state()`, цикл `for`, `cut`, `print`;
+- `firewood.rhai` — Алексей и куб идут за дровами и возвращаются к костру:
+  два актёра одновременно, очередь команд одного актёра, `wait_idle`, `wait_all`,
+  `wait(say(...))`;
+- `river.rhai` — прогулка к мосткам: своя функция `fn talk`, условие по
+  `state()`, подсчёт свободных мест, плавный проезд камеры `shot`;
+- `evening.rhai` — вечер целиком: от стола в доме к костру.
 
 ## Персонаж со скелетом и жесты
 

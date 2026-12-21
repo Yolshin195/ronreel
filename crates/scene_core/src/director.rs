@@ -240,11 +240,18 @@ impl Director {
     /// Развернуть сценарий RON: `WalkTo`, `Sit`, `LookAt` и т.п. становятся
     /// путями и посадками по разметке сцены. Время шагов сохраняется.
     pub fn expand(scenario: &Scenario, scene: &SceneDef) -> Result<Scenario, String> {
+        Self::expand_traced(scenario, scene).map(|(s, _)| s)
+    }
+
+    /// То же, плюс для каждого получившегося шага — номер исходного шага в
+    /// `scenario.steps` (панель редактора подсвечивает по нему строку).
+    pub fn expand_traced(scenario: &Scenario, scene: &SceneDef) -> Result<(Scenario, Vec<usize>), String> {
         let mut d = Director::new(scene, scenario.format);
-        let mut steps = scenario.steps.clone();
-        steps.sort_by(|a, b| a.at.total_cmp(&b.at));
+        let mut steps: Vec<(usize, crate::scenario::Step)> = scenario.steps.iter().cloned().enumerate().collect();
+        steps.sort_by(|a, b| a.1.at.total_cmp(&b.1.at));
         let mut out = Vec::new();
-        for (i, s) in steps.into_iter().enumerate() {
+        let mut origin = Vec::new();
+        for (i, s) in steps {
             let high = matches!(
                 s.action,
                 Action::WalkTo { .. } | Action::LookAt { .. } | Action::Sit { .. } | Action::Stand
@@ -254,18 +261,20 @@ impl Director {
                 for p in &mut planned {
                     p.actor = s.actor.clone();
                 }
+                origin.extend(std::iter::repeat_n(i, planned.len()));
                 out.extend(planned);
             } else {
                 // обычные шаги тоже двигают план (MoveTo, Path)
                 if matches!(s.action, Action::MoveTo { .. } | Action::Path { .. }) {
                     let _ = d.plan(s.at, &s.actor, s.action.clone(), false);
                 }
+                origin.push(i);
                 out.push(s);
             }
         }
         let mut sc = scenario.clone();
         sc.steps = out;
-        Ok(sc)
+        Ok((sc, origin))
     }
 }
 

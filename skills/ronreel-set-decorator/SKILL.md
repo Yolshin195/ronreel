@@ -295,4 +295,4 @@ SCENE_SHOTS=2,6,10 SCENE_SHOTS_DIR=shots cargo run --release -- assets/scenarios
 
 `ok` — сцена корректна; строка «нет моделей» — не ошибка, будут заглушки.
 Чтобы посмотреть сцену, нужен сценарий с `scene: "<имя>"`: скопируй
-`assets/scenarios/first.ron` и поменяй `scene`.
+`assets/scenarios/camper_preview.ron` (сюжета нет, только реплики) и поменяй `scene`.

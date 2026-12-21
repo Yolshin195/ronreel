@@ -1,6 +1,6 @@
 //! Проигрыватель сценария на Bevy.
 //!
-//! `cargo run --release -- assets/scenarios/first.ron`
+//! `cargo run --release -- assets/scenarios/camper_workday.ron`
 //! Пробел — пауза, R — заново.
 
 mod actions;
@@ -72,7 +72,7 @@ fn parse_args() -> Args {
 fn main() {
     let assets = assets_dir();
     let args = parse_args();
-    let scenario_path = args.scenario.clone().unwrap_or_else(|| format!("{assets}/scenarios/first.ron"));
+    let scenario_path = args.scenario.clone().unwrap_or_else(|| format!("{assets}/scenarios/camper_workday.ron"));
 
     let scenario = match &args.play {
         // Живой режим: пустой сценарий, команды приходят на ходу.

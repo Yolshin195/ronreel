@@ -118,8 +118,10 @@ Scenario(
 
 ## Примеры
 
-Полный пример со свалкой идей и новой идеей — `assets/scenarios/first.ron`
-(и новогодний `assets/scenarios/new_year.ron`). Ниже — короче.
+Полный пример со свалкой идей и новой идеей — новогодний
+`assets/scenarios/new_year.ron`; ролик на карте с домом на колёсах, где
+режиссёр сам строит пути (`WalkTo`, `Sit`), — `assets/scenarios/camper_workday.ron`.
+Ниже — короче.
 
 ### 1. Короткий Shorts «новая идея» (вертикаль, 15 с)
 

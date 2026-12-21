@@ -453,16 +453,11 @@ mod tests {
     }
 
     #[test]
-    fn first_scenarios_match_office() {
-        let office = SceneDef::from_ron(OFFICE).unwrap();
-        for text in [
-            include_str!("../../../assets/scenarios/first.ron"),
-            include_str!("../../../assets/scenarios/first_landscape.ron"),
-        ] {
-            let sc = Scenario::from_ron(text).unwrap();
-            assert_eq!(sc.scene, "office");
-            assert!(sc.validate_with_scene(&office).is_empty());
-        }
+    fn new_year_scenario_matches_its_scene() {
+        let scene = SceneDef::from_ron(include_str!("../../../assets/scenes/new_year.ron")).unwrap();
+        let sc = Scenario::from_ron(include_str!("../../../assets/scenarios/new_year.ron")).unwrap();
+        assert_eq!(sc.scene, "new_year");
+        assert!(sc.validate_with_scene(&scene).is_empty());
     }
 
     #[test]

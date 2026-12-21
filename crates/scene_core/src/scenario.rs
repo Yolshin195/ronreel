@@ -326,11 +326,11 @@ impl Scenario {
 mod tests {
     use super::*;
 
-    const FIRST: &str = include_str!("../../../assets/scenarios/first.ron");
+    const NEW_YEAR: &str = include_str!("../../../assets/scenarios/new_year.ron");
 
     #[test]
-    fn parses_first_scenario() {
-        let s = Scenario::from_ron(FIRST).expect("first.ron парсится");
+    fn parses_new_year_scenario() {
+        let s = Scenario::from_ron(NEW_YEAR).expect("new_year.ron парсится");
         assert_eq!(s.actors, vec!["aleksey", "cube"]);
         assert!(s.steps.len() >= 7);
         assert!(s.validate().is_empty(), "{:?}", s.validate());
@@ -362,8 +362,8 @@ mod tests {
     }
 
     #[test]
-    fn first_scenario_is_vertical() {
-        let s = Scenario::from_ron(FIRST).unwrap();
+    fn new_year_scenario_is_vertical() {
+        let s = Scenario::from_ron(NEW_YEAR).unwrap();
         assert_eq!(s.format, Format::Vertical);
         assert_eq!(s.format.resolution(), (1080, 1920));
     }
@@ -382,10 +382,15 @@ mod tests {
     }
 
     #[test]
-    fn landscape_example_parses() {
-        let s = Scenario::from_ron(include_str!("../../../assets/scenarios/first_landscape.ron")).unwrap();
-        assert_eq!(s.format, Format::Landscape);
-        assert!(s.validate().is_empty(), "{:?}", s.validate());
+    fn all_example_scenarios_parse() {
+        for text in [
+            NEW_YEAR,
+            include_str!("../../../assets/scenarios/camper_workday.ron"),
+            include_str!("../../../assets/scenarios/camper_preview.ron"),
+        ] {
+            let s = Scenario::from_ron(text).unwrap();
+            assert!(s.validate().is_empty(), "{:?}", s.validate());
+        }
     }
 
     #[test]
@@ -493,7 +498,7 @@ mod tests {
 
     #[test]
     fn round_trip_through_ron() {
-        let s = Scenario::from_ron(FIRST).unwrap();
+        let s = Scenario::from_ron(NEW_YEAR).unwrap();
         let again = Scenario::from_ron(&s.to_ron()).unwrap();
         assert_eq!(s, again);
     }

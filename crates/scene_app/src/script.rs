@@ -27,6 +27,8 @@ use crate::mcp::Bridge;
 #[derive(Clone, Default)]
 struct Run {
     done: bool,
+    /// Строка, на которой скрипт сейчас (для подсветки в панели).
+    line: Option<usize>,
     error: Option<String>,
     output: Vec<String>,
 }
@@ -81,6 +83,7 @@ impl Scripts {
         Some(json!({
             "id": id,
             "done": r.done,
+            "line": r.line,
             "ok": r.done && r.error.is_none(),
             "error": r.error,
             "output": r.output,
@@ -103,6 +106,24 @@ impl Scripts {
         {
             let c = cancelled.clone();
             engine.on_progress(move |_| if c() { Some(Dynamic::from("скрипт остановлен")) } else { None });
+        }
+        // Отладчик Rhai: на каждом операторе запоминаем его строку. Движок
+        // игры об этом не знает — строку показывает только панель.
+        {
+            let runs = self.runs.clone();
+            // Rhai помечает этот API «может измениться», хотя он не устарел.
+            #[allow(deprecated)]
+            engine.register_debugger(
+                |_, dbg| dbg,
+                move |_, _event, _node, _source, pos| {
+                    if let Some(line) = pos.line() {
+                        if let Some(r) = runs.lock().unwrap().get_mut(&id) {
+                            r.line = Some(line);
+                        }
+                    }
+                    Ok(rhai::debugger::DebuggerCommand::Next)
+                },
+            );
         }
         {
             let runs = self.runs.clone();
