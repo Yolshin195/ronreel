@@ -542,7 +542,6 @@ fn apply(
     mut player: ResMut<Player>,
     mut spec: ResMut<SceneSpec>,
     mut aspect: ResMut<FrameAspect>,
-    area: Res<ViewArea>,
     mut windows: Query<&mut Window, With<PrimaryWindow>>,
     mut world: Stage,
 ) {
@@ -571,7 +570,7 @@ fn apply(
     let queue = std::mem::take(&mut ed.queue);
     for d in queue {
         match d {
-            Do::Format(f) => set_format(f, &mut spec, &mut aspect, &area, &mut windows),
+            Do::Format(f) => set_format(f, &mut spec, &mut aspect),
             Do::Fullscreen => {
                 if let Ok(mut w) = windows.single_mut() {
                     w.mode = match w.mode {
@@ -591,9 +590,9 @@ fn apply(
                 let def = spec.def.clone();
                 reset(&mut world, &link, &mut live, &mut player, &spec, &def, true);
                 ed.info("Сцена в начале.");
-                play(&mut ed, &link, &mut live, &mut player, &mut spec, &mut aspect, &area, &mut windows, &mut world);
+                play(&mut ed, &link, &mut live, &mut player, &mut spec, &mut aspect, &mut world);
             }
-            Do::Play => play(&mut ed, &link, &mut live, &mut player, &mut spec, &mut aspect, &area, &mut windows, &mut world),
+            Do::Play => play(&mut ed, &link, &mut live, &mut player, &mut spec, &mut aspect, &mut world),
         }
     }
 }
@@ -606,8 +605,6 @@ fn play(
     player: &mut Player,
     spec: &mut SceneSpec,
     aspect: &mut FrameAspect,
-    area: &ViewArea,
-    windows: &mut Query<&mut Window, With<PrimaryWindow>>,
     world: &mut Stage,
 ) {
     match ed.kind {
@@ -652,7 +649,7 @@ fn play(
                 return;
             }
             // Кадр — как в сценарии (шортс или 16:9).
-            set_format(sc.format, spec, aspect, area, windows);
+            set_format(sc.format, spec, aspect);
             reset(world, link, live, player, spec, &def, false);
             let now = player.time;
             let mut shifted = expanded.clone();
@@ -674,29 +671,15 @@ fn play(
     }
 }
 
-/// 16:9 или 9:16: кадр, точки съёмки сцены и окно (если не на весь экран).
-fn set_format(
-    f: Format,
-    spec: &mut SceneSpec,
-    aspect: &mut FrameAspect,
-    area: &ViewArea,
-    windows: &mut Query<&mut Window, With<PrimaryWindow>>,
-) {
+/// 16:9 или 9:16: кадр и точки съёмки сцены. Окно не трогаем: кадр сам
+/// встаёт в нём с полями. Если менять размер окна из программы, рендер на
+/// кадр-другой видит старую поверхность и новый размер глубины — и падает
+/// (так вылетало переключение на 9:16).
+fn set_format(f: Format, spec: &mut SceneSpec, aspect: &mut FrameAspect) {
     let (w, h) = f.resolution();
-    if spec.format == f && aspect.width == w && aspect.height == h {
-        return;
-    }
     spec.format = f;
     aspect.width = w;
     aspect.height = h;
-    let Ok(mut win) = windows.single_mut() else { return };
-    if !matches!(win.mode, WindowMode::Windowed) || !aspect.preview {
-        return;
-    }
-    // Высоту окна оставляем, ширину подгоняем под кадр и панель.
-    let height = win.resolution.height().clamp(480.0, 1000.0);
-    let frame_w = if f.is_vertical() { height * 9.0 / 16.0 } else { height * 16.0 / 9.0 };
-    win.resolution.set((frame_w + area.left).round(), height);
 }
 
 /// Стоп: актёры замирают там, где были; режиссёр снова берёт их положения.
