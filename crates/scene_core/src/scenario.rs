@@ -143,6 +143,9 @@ pub enum Action {
         #[serde(default)]
         actor: Option<String>,
     },
+    /// Камера внутри мира, которая снимает ролик (живой режим): взять,
+    /// поставить, навести, начать и закончить запись. См. `camcorder`.
+    Camcorder { op: crate::camcorder::CamOp },
 }
 
 impl Action {
@@ -158,6 +161,7 @@ impl Action {
             Action::Path { duration, .. } | Action::Shot { duration, .. } => *duration,
             Action::Sit { .. } | Action::Stand => Self::SEAT_SECONDS,
             Action::Face { .. } | Action::Mood { .. } | Action::Cut { .. } | Action::Follow { .. } => 0.0,
+            Action::Camcorder { .. } => 0.0,
             Action::WalkTo { .. } | Action::LookAt { .. } => 0.0,
         }
     }
@@ -189,6 +193,7 @@ impl Action {
             Action::Cut { .. } => "Cut",
             Action::Shot { .. } => "Shot",
             Action::Follow { .. } => "Follow",
+            Action::Camcorder { .. } => "Camcorder",
         }
     }
 }

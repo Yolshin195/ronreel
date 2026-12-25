@@ -3,6 +3,7 @@
 import bevy_pbr::render::{
     forward_io::{Vertex, VertexOutput, FragmentOutput, decompress_vertex},
     mesh_functions,
+    skinning,
     mesh_view_bindings::{view, globals},
     pbr_fragment::pbr_input_from_standard_material,
     pbr_functions::{apply_pbr_lighting, main_pass_post_lighting_processing},
@@ -18,11 +19,17 @@ import dusk_world::common::{Dusk, sky_color, haze, kind_of, sway, noise2};
 fn vertex(v0: Vertex) -> VertexOutput {
     var out: VertexOutput;
     let v = decompress_vertex(v0, v0.instance_index);
+@if(SKINNED)
+    let m = skinning::skin_model(v.joint_indices, v.joint_weights, v0.instance_index);
+@else
     let m = mesh_functions::get_world_from_local(v0.instance_index);
     var p = mesh_functions::mesh_position_local_to_world(m, vec4(v.position, 1.0));
     p = vec4(p.xyz + sway(p.xyz, kind_of(v.color.a), globals.time), 1.0);
     out.world_position = p;
     out.position = position_world_to_clip(p.xyz);
+@if(SKINNED)
+    out.world_normal = skinning::skin_normals(m, v.normal);
+@else
     out.world_normal = mesh_functions::mesh_normal_local_to_world(v.normal, v0.instance_index);
     // оттенок экземпляра едет в MeshTag
     let tag = mesh_functions::get_tag(v0.instance_index);

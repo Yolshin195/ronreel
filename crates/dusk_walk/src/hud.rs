@@ -72,10 +72,12 @@ fn show(
     time: Res<Time>,
     mut every: Local<f32>,
     (driving, cars): (Res<Driving>, Query<&Vehicle>),
-    mut line: Query<&mut Text, With<Line>>,
+    mut line: Query<(&mut Text, &mut Visibility), With<Line>>,
 ) {
     *every -= time.delta_secs();
-    let (Ok(mut text), Ok(p), Some(w)) = (line.single_mut(), player.single(), walk) else { return };
+    let (Ok((mut text, mut shown)), Ok(p), Some(w)) = (line.single_mut(), player.single(), walk) else { return };
+    // на кадре заставки надписей нет: его удобно снять с экрана
+    shown.set_if_neq(if view.quiet || view.photo == 1.0 && ready.0 { Visibility::Hidden } else { Visibility::Inherited });
     if *every > 0.0 || !ready.0 {
         return;
     }
@@ -95,7 +97,7 @@ fn show(
     let list: Vec<_> = w.0.starts.iter().enumerate().map(|(i, s)| format!("{} {}", i + 1, s.1.to_lowercase())).collect();
     if let Some(v) = driving.car.and_then(|c| cars.get(c).ok()) {
         text.0 = format!(
-            "{place}\n{:.0} кадров/с, физика {:.1} мс\n{:.0} км/ч\nW — газ, S — тормоз и назад, A D — руль, Пробел — ручник\nV — из кабины или сзади, R — вернуть на дорогу, E — встать",
+            "{place}\n{:.0} кадров/с, физика {:.1} мс\n{:.0} км/ч\nW — газ, S — тормоз и назад, A D — руль, Пробел — ручник\nV — из кабины или сзади, T — вернуть на дорогу, E — встать",
             1000.0 / s.frame.max(0.01),
             s.physics,
             v.speed.abs() * 3.6,
@@ -103,7 +105,7 @@ fn show(
         return;
     }
     text.0 = format!(
-        "{place}\n{:.0} кадров/с, физика {:.1} мс\nV — вид, F — облёт{}, колесо — ближе и дальше\n{}{}",
+        "{place}\n{:.0} кадров/с, физика {:.1} мс\nV — вид, F — облёт{}, H — спрятать надписи\n0 — кадр заставки, {}{}",
         1000.0 / s.frame.max(0.01),
         s.physics,
         if view.fly { " (выйти)" } else { "" },

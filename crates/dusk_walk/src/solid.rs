@@ -1,5 +1,5 @@
-//! Твёрдый мир вокруг героя. Столкновения есть только у квадратов карты рядом
-//! с ним: девять из девяноста девяти. Отошёл — дальние убираются.
+//! Твёрдый мир вокруг персонажей. Столкновения есть только у квадратов карты
+//! рядом с каждым: девять из девяноста девяти. Отошёл — дальние убираются.
 //!
 //! Земля, дорога и постройки твёрдые ровно по своей форме (по сетке модели),
 //! деревья — по стволу, трава и кусты не мешают.
@@ -11,8 +11,7 @@ use bevy::prelude::*;
 use dusk_world::{Chunk, Piece};
 use home_walk::home::LooseItem;
 use home_walk::physics::{ground, Layer};
-use home_walk::walk::Seated;
-use home_walk::Player;
+use home_walk::{Player, Walker};
 use std::collections::HashMap;
 
 use crate::{loaded, Walk, WalkReady};
@@ -45,35 +44,41 @@ fn stream(
     walk: Option<Res<Walk>>,
     mut shapes: ResMut<Shapes>,
     meshes: Res<Assets<Mesh>>,
-    player: Query<(Entity, &Transform), With<Player>>,
+    people: Query<(Entity, &Transform, &Walker, Has<Player>, Has<RigidBodyDisabled>)>,
     chunks: Query<(&Chunk, &Children)>,
     parts: Query<(&Name, &Mesh3d), Without<Piece>>,
-    pieces: Query<(&Piece, &Mesh3d, &Transform, Option<&VisibilityRange>), Without<Player>>,
+    pieces: Query<(&Piece, &Mesh3d, &Transform, Option<&VisibilityRange>), Without<Walker>>,
     solids: Query<(Entity, &Solid)>,
-    seated: Res<Seated>,
     mut ready: ResMut<WalkReady>,
 ) {
-    let (Some(walk), Ok((player, at))) = (walk, player.single()) else { return };
-    let (ci, cj) = chunk_at(at.translation);
+    let Some(walk) = walk else { return };
+    // человек первый: ему ждать землю хуже всего
+    let mut at: Vec<_> = people.iter().map(|(e, t, w, me, off)| (e, chunk_at(t.translation), w.seat.is_some(), me, off)).collect();
+    at.sort_by_key(|a| !a.3);
+    let far = |a: (i32, i32), b: (i32, i32)| (a.0 - b.0).abs().max((a.1 - b.1).abs());
     for (e, s) in &solids {
-        if (s.0 - ci).abs() > 2 || (s.1 - cj).abs() > 2 {
+        if at.iter().all(|p| far(p.1, (s.0, s.1)) > 2) {
             commands.entity(e).despawn();
         }
     }
     // не больше одного квадрата за кадр: без рывков на ходу
-    let missing = chunks
-        .iter()
-        .filter(|(c, _)| (c.0 - ci).abs() <= 1 && (c.1 - cj).abs() <= 1 && !solids.iter().any(|(_, s)| (s.0, s.1) == (c.0, c.1)))
-        .min_by_key(|(c, _)| (c.0 - ci).abs() + (c.1 - cj).abs());
-    let Some((c, children)) = missing else {
-        if !ready.0 {
-            ready.0 = true;
-            if seated.0.is_none() {
-                commands.entity(player).remove::<RigidBodyDisabled>();
+    let mut missing = None;
+    for (e, here, seated, me, off) in at {
+        let need = chunks
+            .iter()
+            .filter(|(c, _)| far(here, (c.0, c.1)) <= 1 && !solids.iter().any(|(_, s)| (s.0, s.1) == (c.0, c.1)))
+            .min_by_key(|(c, _)| (c.0 - here.0).abs() + (c.1 - here.1).abs());
+        if need.is_none() {
+            if me && !ready.0 {
+                ready.0 = true;
+            }
+            if off && !seated {
+                commands.entity(e).remove::<RigidBodyDisabled>();
             }
         }
-        return;
-    };
+        missing = missing.or(need);
+    }
+    let Some((c, children)) = missing else { return };
     let root = commands.spawn((Name::new(format!("твёрдое {} {}", c.0, c.1)), Solid(c.0, c.1), Transform::default())).id();
     let mid = Vec3::new((c.0 as f32 + 0.5) * SIDE, walk.0.water - 0.5, -(c.1 as f32 + 0.5) * SIDE);
     commands.spawn((ground(Collider::cuboid(SIDE, 1.0, SIDE)), Transform::from_translation(mid), ChildOf(root)));

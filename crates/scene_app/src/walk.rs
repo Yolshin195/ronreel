@@ -48,6 +48,7 @@ pub fn run(assets: String, def: SceneDef, start: Option<String>) {
         WalkPlugin,
         DuskWorldPlugin { root: format!("worlds/{world}") },
         DuskWalkPlugin { root: format!("worlds/{world}"), start },
+        companion::CompanionPlugin,
     ))
     .add_systems(Startup, light_and_camera);
     if !test {

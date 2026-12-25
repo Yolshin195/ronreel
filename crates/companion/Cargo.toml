@@ -1,0 +1,13 @@
+[package]
+name = "companion"
+version.workspace = true
+edition.workspace = true
+description = "Второй персонаж на большой карте: ходит, садится и говорит по командам (их даёт MCP), обходя всё твёрдое"
+
+[dependencies]
+dusk_world = { path = "../dusk_world" }
+dusk_walk = { path = "../dusk_walk" }
+home_walk = { path = "../home_walk" }
+avian3d = "0.8"
+serde_json = "1"
+bevy = { version = "0.20.1", default-features = false, features = ["std", "3d_bevy_render", "ui_api"] }
