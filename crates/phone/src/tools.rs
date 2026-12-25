@@ -75,6 +75,11 @@ impl Link {
         rx.recv_timeout(Duration::from_secs(20)).map_err(|_| "игра не отвечает".to_string())?
     }
 
+    /// Готовая реплика: её слышно, и она попадает в ролик с субтитрами.
+    pub fn say(&self, line: Line) -> Result<Value, String> {
+        self.ask(Ask::Say(line))
+    }
+
     pub fn status(&self) -> Result<Value, String> {
         self.ask(Ask::Status)
     }

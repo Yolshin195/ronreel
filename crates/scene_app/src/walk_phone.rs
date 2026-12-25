@@ -3,7 +3,7 @@
 
 use avian3d::prelude::RigidBodyDisabled;
 use bevy::prelude::*;
-use companion::Companion;
+use companion::Lantern;
 use dusk_walk::view::View;
 use dusk_walk::WalkReady;
 use home_walk::data::SeatKind;
@@ -82,8 +82,9 @@ fn look_like_window(mut commands: Commands, def: Res<Def>, new: Query<Entity, Ad
     }
 }
 
-/// Все персонажи карты — в кадре.
-fn introduce(mut commands: Commands, new: Query<(Entity, &Name, Has<Player>), Added<Walker>>) {
+/// Человек и Claude — в кадре. Путник стоит на камне сам по себе: наводиться на
+/// «обоих» вместе с ним незачем.
+fn introduce(mut commands: Commands, new: Query<(Entity, &Name, Has<Player>), (Added<Walker>, Or<(With<Player>, With<Lantern>)>)>) {
     for (e, name, human) in &new {
         commands.entity(e).insert(OnCamera { name: name.to_string(), human });
     }
@@ -95,7 +96,7 @@ fn seat_claude(
     options: Res<phone::Options>,
     ready: Res<WalkReady>,
     seats: Query<(&Spot, &ChildOf)>,
-    mut claude: Query<(Entity, &mut Walker), With<Companion>>,
+    mut claude: Query<(Entity, &mut Walker), With<Lantern>>,
     mut done: Local<bool>,
 ) {
     if *done || options.script.is_none() || !ready.0 {

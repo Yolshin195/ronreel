@@ -143,7 +143,7 @@ fn shape(name: &str) -> Shape {
     match name {
         "fir" => Shape::Trunk(0.07, 0.6),
         "oak" | "aut" | "pink" => Shape::Trunk(0.05, 0.6),
-        "bush" | "bird" | "mill_blades" => Shape::None,
+        "bush" | "bird" | "traveller" | "mill_blades" => Shape::None,
         n if n.starts_with("tuft") => Shape::None,
         _ => Shape::Mesh,
     }

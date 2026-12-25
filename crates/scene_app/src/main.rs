@@ -23,6 +23,7 @@ mod scene;
 mod script;
 mod shots;
 mod sky;
+mod valley;
 mod walk;
 mod walk_phone;
 
@@ -102,7 +103,7 @@ fn main() {
         match scene_core::SceneDef::load(&scene_core::set::scene_path(std::path::Path::new(&assets), "dusk")) {
             Ok(def) => {
                 let phone = walk_phone::options(&assets, args.voice, args.mic, args.speakers, args.clip_width, args.lines);
-                return walk::run(assets, def, start, phone);
+                return walk::run(assets, def, start, phone, args.mcp_port);
             }
             Err(e) => {
                 eprintln!("ошибка сцены: {e}");
