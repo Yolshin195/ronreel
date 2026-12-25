@@ -377,6 +377,7 @@ sh tools/models/build.sh location_river   # ~4.5 мин
 
 ```sh
 cargo run --release -p home_walk            # лагерь с двумя домами
+cargo run --release -p home_walk -- empty_camp  # то же место, но дощатый дом пустой
 cargo test -p home_walk                      # физика и проход по домам без окна
 ```
 
@@ -388,7 +389,10 @@ cargo test -p home_walk                      # физика и проход по
   столкновения, где появляется герой. Дом — `assets/homes/<дом>.ron`: кузов
   (`shells/`), двери, места, свет и расстановка предметов (`items/`).
   Мебель — отдельные предметы, переставляется строкой в файле.
-- **Кадры без окна**: `WALK_SHOTS="имя:x,y,z,tx,ty,tz;кровать@bus/bed" WALK_OUT=out`.
+- **Кадры без окна**: `WALK_SHOTS="имя:x,y,z,tx,ty,tz;кровать@bus/bed" WALK_OUT=out`,
+  `WALK_NO_HUD=1` прячет подсказки.
+- **Браузер**: `cargo build --profile web --target wasm32-unknown-unknown -p home_walk`,
+  дальше `wasm-bindgen --target web` версии из `Cargo.lock`.
 
 ## Живой режим: гулять, MCP и скрипты
 
