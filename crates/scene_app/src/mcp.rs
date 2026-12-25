@@ -283,7 +283,34 @@ fn call_tool(bridge: &Bridge, scripts: &Scripts, name: &str, args: &Value) -> Re
     }
 }
 
-fn rpc(bridge: &Bridge, scripts: &Scripts, msg: &Value) -> Option<Value> {
+/// Что сервер умеет: свой набор инструментов у сцены с актёрами и у большой карты.
+pub trait Host: Send + Sync {
+    /// Что рассказать Claude при подключении.
+    fn about(&self) -> &'static str;
+    fn tools(&self) -> Value;
+    /// `_image_jpeg` в ответе — картинка, остальное — текст.
+    fn call(&self, name: &str, args: &Value) -> Result<Value, String>;
+}
+
+/// Сцена с актёрами: живой режим `--play`.
+struct Stage {
+    bridge: Bridge,
+    scripts: Scripts,
+}
+
+impl Host for Stage {
+    fn about(&self) -> &'static str {
+        "Live 3D scene (an RV by a river). Call get_state first to learn characters, seats, points and views. Commands per character queue up; use wait/wait_idle or run_script to stage a scene."
+    }
+    fn tools(&self) -> Value {
+        tools()
+    }
+    fn call(&self, name: &str, args: &Value) -> Result<Value, String> {
+        call_tool(&self.bridge, &self.scripts, name, args)
+    }
+}
+
+fn rpc(host: &dyn Host, msg: &Value) -> Option<Value> {
     let id = msg.get("id").cloned();
     let method = msg.get("method").and_then(Value::as_str).unwrap_or("");
     let params = msg.get("params").cloned().unwrap_or(json!({}));
@@ -297,15 +324,15 @@ fn rpc(bridge: &Bridge, scripts: &Scripts, msg: &Value) -> Option<Value> {
                 "protocolVersion": v,
                 "capabilities": {"tools": {"listChanged": false}},
                 "serverInfo": {"name": "ronreel", "version": env!("CARGO_PKG_VERSION")},
-                "instructions": "Live 3D scene (an RV by a river). Call get_state first to learn characters, seats, points and views. Commands per character queue up; use wait/wait_idle or run_script to stage a scene.",
+                "instructions": host.about(),
             }))
         }
         "ping" => Ok(json!({})),
-        "tools/list" => Ok(json!({"tools": tools()})),
+        "tools/list" => Ok(json!({"tools": host.tools()})),
         "tools/call" => {
             let name = params.get("name").and_then(Value::as_str).unwrap_or("");
             let args = params.get("arguments").cloned().unwrap_or(json!({}));
-            let (content, is_error) = match call_tool(bridge, scripts, name, &args) {
+            let (content, is_error) = match host.call(name, &args) {
                 Ok(v) => match v["_image_jpeg"].as_str() {
                     Some(data) => (json!({"type": "image", "data": data, "mimeType": "image/jpeg"}), false),
                     None => (json!({"type": "text", "text": v.to_string()}), false),
@@ -325,6 +352,11 @@ fn rpc(bridge: &Bridge, scripts: &Scripts, msg: &Value) -> Option<Value> {
 /// Запустить сервер в фоне. Возвращает адрес.
 /// Скрипты общие с панелью в окне игры: «Стоп» там останавливает и их.
 pub fn start(bridge: Bridge, scripts: Scripts, port: u16) -> Result<String, String> {
+    serve(std::sync::Arc::new(Stage { bridge, scripts }), port)
+}
+
+/// Тот же сервер с любым набором инструментов. Слушает только этот компьютер.
+pub fn serve(host: std::sync::Arc<dyn Host>, port: u16) -> Result<String, String> {
     let addr = format!("127.0.0.1:{port}");
     // После перезапуска на другой карте порт может освободиться не сразу.
     let mut tries = 0;
@@ -340,8 +372,7 @@ pub fn start(bridge: Bridge, scripts: Scripts, port: u16) -> Result<String, Stri
     };
     std::thread::spawn(move || {
         for mut req in server.incoming_requests() {
-            let bridge = bridge.clone();
-            let scripts = scripts.clone();
+            let host = host.clone();
             std::thread::spawn(move || {
                 let json_header = tiny_http::Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]).unwrap();
                 if req.url().split('?').next() != Some("/mcp") {
@@ -365,10 +396,10 @@ pub fn start(bridge: Bridge, scripts: Scripts, port: u16) -> Result<String, Stri
                 };
                 let out = match &msg {
                     Value::Array(batch) => {
-                        let r: Vec<Value> = batch.iter().filter_map(|m| rpc(&bridge, &scripts, m)).collect();
+                        let r: Vec<Value> = batch.iter().filter_map(|m| rpc(&*host, m)).collect();
                         (!r.is_empty()).then(|| Value::Array(r))
                     }
-                    m => rpc(&bridge, &scripts, m),
+                    m => rpc(&*host, m),
                 };
                 let _ = match out {
                     Some(v) => req.respond(tiny_http::Response::from_string(v.to_string()).with_header(json_header)),

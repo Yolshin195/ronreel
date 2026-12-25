@@ -63,7 +63,7 @@ impl Block {
         self.half.length()
     }
 
-    fn center(&self) -> Vec3 {
+    pub fn center(&self) -> Vec3 {
         Vec3::from(self.inv.inverse().translation)
     }
 }
@@ -318,8 +318,9 @@ impl Grid {
         let goal = self.nearest(to, near.max(self.cell) + 3.0, free).unwrap_or_else(|| self.index(to).unwrap_or(start));
         let target = self.center(goal);
         let flat = |a: Vec3, b: Vec3| Vec2::new(a.x - b.x, a.z - b.z).length();
-        // метр по самой удобной земле стоит 10; чуть жадно, зато быстро
-        let guess = |i: usize| flat(self.center(i), target) * 11.5;
+        // метр стоит 10–14, спуски дороже; берём с запасом: путь чуть длиннее,
+        // зато ищется вдесятеро быстрее
+        let guess = |i: usize| flat(self.center(i), target) * 17.0;
 
         let mut score = vec![f32::MAX; self.cost.len()];
         let mut back = vec![u32::MAX; self.cost.len()];
@@ -340,7 +341,7 @@ impl Grid {
             if guess(i) < best.0 {
                 best = (guess(i), i);
             }
-            if seen > 3_000_000 {
+            if seen > 5_000_000 {
                 break;
             }
             let (x, z) = ((i % self.w) as i32, (i / self.w) as i32);

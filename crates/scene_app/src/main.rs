@@ -23,6 +23,7 @@ mod scene;
 mod script;
 mod shots;
 mod sky;
+mod valley;
 mod walk;
 
 use bevy::prelude::*;
@@ -96,7 +97,7 @@ fn main() {
     let args = parse_args();
     if let Some(start) = args.walk {
         match scene_core::SceneDef::load(&scene_core::set::scene_path(std::path::Path::new(&assets), "dusk")) {
-            Ok(def) => return walk::run(assets, def, start),
+            Ok(def) => return walk::run(assets, def, start, args.mcp_port, args.voice.as_deref()),
             Err(e) => {
                 eprintln!("ошибка сцены: {e}");
                 std::process::exit(1);
