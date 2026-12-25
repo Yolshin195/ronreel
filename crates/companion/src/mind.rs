@@ -121,12 +121,6 @@ pub struct Line {
     levels: Vec<f32>,
 }
 
-impl Line {
-    pub fn new(text: String, seconds: f32, levels: Vec<f32>) -> Self {
-        Self { text, t: 0.0, seconds, levels }
-    }
-}
-
 impl Mind {
     /// Смотреть в точку столько секунд: рассказывать в объектив, а не вбок.
     pub fn look(&mut self, at: Vec3, seconds: f32) {
@@ -691,10 +685,8 @@ fn gaze(me: &mut MeItem, scene: &Scene, dt: f32) {
 /// Реплика идёт своим временем: губ у фонаря нет, говорит свет.
 pub fn talk(time: Res<Time>, mut all: Query<(&mut Mind, &mut Acting), With<Resident>>) {
     for (mut mind, mut act) in &mut all {
-        let Some(line) = &mut mind.line else {
-            act.voice = 0.0;
-            continue;
-        };
+        // без своей реплики молчим: голосом может вести и телефон
+        let Some(line) = &mut mind.line else { continue };
         line.t += time.delta_secs();
         let t = line.t;
         act.voice = if line.levels.is_empty() {
@@ -705,6 +697,7 @@ pub fn talk(time: Res<Time>, mut all: Query<(&mut Mind, &mut Acting), With<Resid
         };
         if t > line.seconds {
             mind.line = None;
+            act.voice = 0.0;
         }
     }
 }

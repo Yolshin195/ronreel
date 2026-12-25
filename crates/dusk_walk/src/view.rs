@@ -5,7 +5,7 @@
 use avian3d::prelude::*;
 use bevy::input::mouse::MouseWheel;
 use bevy::prelude::*;
-use dusk_world::{DuskAssets, Piece};
+use dusk_world::DuskAssets;
 use home_walk::figure::{Figure, FirstPerson};
 use home_walk::home::Home;
 use home_walk::physics::Layer;
@@ -55,7 +55,7 @@ pub struct ViewPlugin;
 impl Plugin for ViewPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<View>()
-            .add_systems(Update, (spawn_body, swap_traveller))
+            .add_systems(Update, spawn_body)
             // после того, как home_walk прочёл клавиши в Update
             .add_systems(PostUpdate, (keys, fly, place_camera).chain().before(TransformSystems::Propagate));
     }
@@ -125,15 +125,6 @@ fn fly(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, mut view: ResMut<View>,
 fn spawn_body(mut commands: Commands, assets: Option<Res<DuskAssets>>, player: Query<Entity, (With<Player>, Without<Figure>)>) {
     if let (Some(_), Ok(player)) = (assets, player.single()) {
         commands.entity(player).insert(Figure(HERO.into()));
-    }
-}
-
-/// На кадре заставки стоит сам путник с картинки, дальше вместо него — герой.
-fn swap_traveller(view: Res<View>, mut still: Query<(&Piece, &mut Visibility)>) {
-    for (p, mut v) in &mut still {
-        if p.0 == "traveller" {
-            v.set_if_neq(if view.photo == 1.0 { Visibility::Inherited } else { Visibility::Hidden });
-        }
     }
 }
 
@@ -213,7 +204,7 @@ fn place_camera(
         let eye = eyes.translation.lerp(head, k.min(0.2) * 5.0);
         t.translation = eye + side * k + rot * Vec3::Z * view.now + Vec3::Y * 0.12 * k;
         t.rotation = if seated.0.is_some() { eyes.rotation } else { rot };
-        own = view.now < 0.7 || view.photo == 1.0;
+        own = view.now < 0.7 && view.photo == 0.0;
         // кадр заставки и мягкий уход из него
         if let Some(w) = &walk
             && view.photo > 0.0

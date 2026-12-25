@@ -61,6 +61,7 @@ fn update(
     loading: Res<Loading>,
     time: Res<Time>,
     mut shown: Local<f32>,
+    mut touch: Local<bool>,
     mut hint: Query<(&mut Visibility, &ComputedNode, &UiGlobalTransform), With<Hint>>,
     touches: Res<Touches>,
     window: Query<&Window>,
@@ -68,6 +69,10 @@ fn update(
     mut help: Query<(&mut Text, &mut TextColor), With<Help>>,
     mut acts: MessageWriter<Act>,
 ) {
+    if touches.any_just_pressed() && !*touch {
+        *touch = true;
+        *shown = 0.0;
+    }
     if let Ok((mut v, node, at)) = hint.single_mut() {
         v.set_if_neq(if focus.label.is_empty() || !loading.done() { Visibility::Hidden } else { Visibility::Inherited });
         let k = window.single().map(|w| w.scale_factor()).unwrap_or(1.0);
@@ -78,12 +83,17 @@ fn update(
     if focus.is_changed()
         && let Ok(mut t) = text.single_mut()
     {
-        t.0 = format!("E   {}", focus.label);
+        // на телефоне клавиши нет: подсказка сама кнопка
+        t.0 = if *touch { focus.label.clone() } else { format!("E   {}", focus.label) };
     }
     let Ok((mut t, mut c)) = help.single_mut() else { return };
     if loading.done() {
         if *shown == 0.0 {
-            t.0 = "WASD — идти, мышь — смотреть, E — действие, Shift — бегом, Пробел — прыжок".into();
+            t.0 = if *touch {
+                "Слева веди пальцем — идти, справа — смотреть. Подсказка внизу — кнопка".into()
+            } else {
+                "WASD — идти, мышь — смотреть, E — действие, Shift — бегом, Пробел — прыжок".into()
+            };
         }
         *shown += time.delta_secs();
         c.0 = Color::srgba(1.0, 0.95, 0.86, (0.85 * (14.0 - *shown)).clamp(0.0, 0.85));

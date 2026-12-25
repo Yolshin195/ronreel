@@ -288,7 +288,7 @@ fn fold(text: &str) -> String {
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
 pub fn show(
     cam: Res<Camcorder>,
-    (allowed, quiet): (Res<Keys>, Res<Quiet>),
+    (allowed, around, quiet): (Res<Keys>, Res<super::Near>, Res<Quiet>),
     time: Res<Time<Real>>,
     mut hud: Query<(&mut Text, &mut BackgroundColor, &mut Visibility), (With<Hud>, Without<Shutter>, Without<Frame>, Without<HomeScreen>)>,
     mut frame: Query<(&mut Visibility, &mut BorderColor), (With<Frame>, Without<HomeScreen>)>,
@@ -310,7 +310,7 @@ pub fn show(
     let who = match &cam.aim {
         Aim::Both => "оба".to_string(),
         Aim::Actor(a) if Some(a.as_str()) == me => "ты".into(),
-        Aim::Actor(a) => cam.who(a).map_or(a.clone(), |s| s.title.clone()),
+        Aim::Actor(a) => a.clone(),
         Aim::Point(_) => "место".into(),
     };
     let mine = me.is_some() && cam.holder.as_deref() == me;
@@ -354,24 +354,34 @@ pub fn show(
     if !cam.hint.is_empty() {
         s.push_str(&format!("\nТвоя реплика: {}", fold(&cam.hint)));
     }
+    if let Some(p) = cam.playing.last() {
+        s.push_str(&format!("\n{}", fold(&format!("{}: {}", p.line.actor, p.line.text))));
+    }
     if now < cam.note.1 {
         s.push_str(&format!("\n{}", cam.note.0));
+    }
+    // телефон далеко и ничего не пишет: на экране о нём ни слова
+    let away = !around.0 && matches!(cam.film, Phase::Idle) && now >= cam.note.1;
+    if away {
+        s.clear();
     }
     let on_air = cam.mic().is_some();
     let busy = !matches!(cam.film, Phase::Idle) || now < cam.note.1;
     for (mut t, mut bg, mut v) in &mut hud {
-        v.set_if_neq(if !busy && (quiet.0 || (!cam.at_hand() && !cam.pocket)) { Visibility::Hidden } else { Visibility::Inherited });
+        v.set_if_neq(if quiet.0 && !busy { Visibility::Hidden } else { Visibility::Inherited });
         if t.0 != s {
             t.0 = s.clone();
         }
-        bg.set_if_neq(BackgroundColor(if on_air {
+        bg.set_if_neq(BackgroundColor(if away {
+            Color::NONE
+        } else if on_air {
             Color::srgba(0.62, 0.06, 0.08, 0.85)
         } else {
             Color::srgba(0.05, 0.06, 0.1, 0.6)
         }));
     }
 
-    let shown = cam.finder > 0 && !cam.pocket && (busy || (cam.at_hand() && !quiet.0));
+    let shown = cam.finder > 0 && !cam.pocket && !away && (busy || !quiet.0);
     for (mut v, mut b) in &mut frame {
         v.set_if_neq(if shown { Visibility::Inherited } else { Visibility::Hidden });
         let c = if on_air { Color::srgb(0.95, 0.15, 0.15) } else { Color::srgb(0.93, 0.52, 0.20) };

@@ -1,18 +1,18 @@
 //! Телефон на большой карте: кто в кадре, свет и цвет ролика, какие клавиши
 //! свободны. Сам телефон ничего о карте не знает, здесь их и знакомят.
 
+use avian3d::prelude::RigidBodyDisabled;
 use bevy::prelude::*;
-use companion::mind::{Line, Mind, Order};
-use companion::{Lantern, Resident};
+use companion::Lantern;
 use dusk_walk::view::View;
 use dusk_walk::WalkReady;
 use home_walk::data::SeatKind;
+use home_walk::home::Spot;
 use home_walk::walk::Seated;
 use home_walk::{Player, Walker};
-use phone::{ClipCamera, Keys, OnCamera, PhonePlugin, PhoneSet, Quiet, Spoke, WorldReady};
+use phone::{Camcorder, ClipCamera, Keys, Near, OnCamera, PhonePlugin, PhoneSet, Quiet, WorldReady};
 use std::path::PathBuf;
 
-use crate::valley::Orders;
 use crate::walk::Def;
 
 /// Человек за этим компьютером.
@@ -26,7 +26,7 @@ impl Plugin for WalkPhonePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(PhonePlugin(self.0.clone()))
             .add_systems(Update, (tell, look_like_window, introduce, seat_claude).before(PhoneSet))
-            .add_systems(Update, show_lines.after(PhoneSet));
+            .add_systems(Update, face_lens.after(PhoneSet));
     }
 }
 
@@ -66,10 +66,13 @@ fn tell(
     mut world: ResMut<WorldReady>,
     mut keys: ResMut<Keys>,
     mut quiet: ResMut<Quiet>,
+    (cam, player, mut near): (Option<Res<Camcorder>>, Query<&Transform, With<Player>>, ResMut<Near>),
 ) {
     world.0 = ready.0;
     quiet.0 = view.quiet || view.photo == 1.0;
     let drives = seated.0.as_ref().is_some_and(|s| s.0.kind == SeatKind::Drive);
+    // на кадре заставки телефона не видно, а с дороги его кадр не нужен
+    near.0 = view.photo < 1.0 && cam.zip(player.single().ok()).is_some_and(|(c, p)| c.place().distance(p.translation) < if drives { 1.5 } else { 12.0 });
     keys.set_if_neq(if drives || view.fly { Keys::Few } else { Keys::All });
 }
 
@@ -80,31 +83,42 @@ fn look_like_window(mut commands: Commands, def: Res<Def>, new: Query<Entity, Ad
     }
 }
 
-/// Все персонажи карты известны телефону; «оба» — это человек и Claude.
-#[allow(clippy::type_complexity)]
-fn introduce(mut commands: Commands, new: Query<(Entity, &Name, Has<Player>, Option<&Resident>, Has<Lantern>), (With<Walker>, Without<OnCamera>)>) {
-    for (e, name, human, who, claude) in &new {
-        let title = who.map_or("человек", |r| r.title);
-        commands.entity(e).insert(OnCamera { name: name.to_string(), title: title.into(), human, lead: human || claude });
+/// Человек и Claude — в кадре. Путник стоит на камне сам по себе: наводиться на
+/// «обоих» вместе с ним незачем.
+fn introduce(mut commands: Commands, new: Query<(Entity, &Name, Has<Player>), (Added<Walker>, Or<(With<Player>, With<Lantern>)>)>) {
+    for (e, name, human) in &new {
+        commands.entity(e).insert(OnCamera { name: name.to_string(), human });
     }
 }
 
-/// Реплика началась: подпись над головой и свет фонаря.
-fn show_lines(mut spoke: MessageReader<Spoke>, mut minds: Query<(&OnCamera, &mut Mind)>) {
-    for s in spoke.read() {
-        for (_, mut m) in minds.iter_mut().filter(|(who, _)| who.name == s.actor) {
-            m.line = Some(Line::new(s.text.clone(), s.seconds, s.levels.clone()));
-            if let Some(lens) = s.lens {
-                m.look(lens, s.seconds);
-            }
-        }
+/// Пока Claude говорит на записи, он смотрит в объектив, а потом снова на человека.
+fn face_lens(cam: Option<Res<Camcorder>>, mut all: Query<(&OnCamera, &mut companion::mind::Mind)>) {
+    let Some(cam) = cam else { return };
+    let Some(name) = cam.on_air() else { return };
+    for (_, mut m) in all.iter_mut().filter(|(who, _)| who.name == name) {
+        m.look(cam.place(), 0.4);
     }
 }
 
-/// С готовыми репликами (`--lines`) Claude сам идёт в правое кресло.
-fn seat_claude(options: Res<phone::Options>, ready: Res<WalkReady>, orders: Res<Orders>, mut done: Local<bool>) {
-    if !*done && options.script.is_some() && ready.0 {
-        *done = true;
-        orders.give(Order::Sit { seat: "chair_right".into() });
+/// С готовыми репликами (`--lines`) Claude ждёт в правом кресле.
+fn seat_claude(
+    mut commands: Commands,
+    options: Res<phone::Options>,
+    ready: Res<WalkReady>,
+    seats: Query<(&Spot, &ChildOf)>,
+    mut claude: Query<(Entity, &mut Walker), With<Lantern>>,
+    mut done: Local<bool>,
+) {
+    if *done || options.script.is_none() || !ready.0 {
+        return;
     }
+    let chair = seats.iter().find_map(|(s, p)| match s {
+        Spot::Seat(s) if s.key == "chair_right" => Some((s.clone(), p.parent())),
+        _ => None,
+    });
+    let (Some(chair), Ok((e, mut w))) = (chair, claude.single_mut()) else { return };
+    *done = true;
+    w.yaw = chair.0.yaw.to_radians();
+    w.seat = Some(chair);
+    commands.entity(e).insert(RigidBodyDisabled);
 }

@@ -237,15 +237,15 @@ fn stance(phase: f32, k: f32, seat: Option<(SeatKind, f32)>, size: &Size, look: 
         j[4] = j[4].slerp(rx(-0.55 + 0.12 * beat), voice * 0.8);
         j[6] = j[6].slerp(rx(-1.05 + 0.3 * (t * 7.1).sin()), voice * 0.8);
     }
-    if act.shade {
-        j[3] = Quat::from_rotation_z(-1.2) * rx(-0.25);
-        j[5] = Quat::from_rotation_z(-2.35) * rx(-0.2);
-    }
     if act.phone > 0.0 {
         let (arm, fore) = if act.selfie { (-1.5, -0.15) } else { (-1.05, -0.75) };
         // `arm_l` названа от зрителя: это правая рука самого персонажа
         j[3] = j[3].slerp(rx(arm), act.phone);
         j[5] = j[5].slerp(rx(fore), act.phone);
+    }
+    if act.shade {
+        j[3] = Quat::from_rotation_z(-1.2) * rx(-0.25);
+        j[5] = Quat::from_rotation_z(-2.35) * rx(-0.2);
     }
     if wave > 0.0 {
         let k = (wave / 0.3).min(1.0);

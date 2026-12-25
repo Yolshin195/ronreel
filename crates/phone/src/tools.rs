@@ -75,6 +75,11 @@ impl Link {
         rx.recv_timeout(Duration::from_secs(20)).map_err(|_| "игра не отвечает".to_string())?
     }
 
+    /// Готовая реплика: её слышно, и она попадает в ролик с субтитрами.
+    pub fn say(&self, line: Line) -> Result<Value, String> {
+        self.ask(Ask::Say(line))
+    }
+
     pub fn status(&self) -> Result<Value, String> {
         self.ask(Ask::Status)
     }
@@ -127,7 +132,7 @@ pub fn tools() -> Vec<Value> {
         tool("rec_start", "Turn on the human's microphone, count down, start recording. Returns when recording has started. Only when the human asked for it: it records their voice.",
              json!({"countdown": {"type": "number", "description": "Seconds, default 3"}}), &[]),
         tool("rec_stop", "Stop recording, turn the microphone off, build the MP4. Returns the file path in last_clip.", json!({}), &[]),
-        tool("say", "Speak a line aloud: text-to-speech that the human hears and the clip records, with subtitles. 1-2 short sentences, in Russian. Making the voice takes a second or two, so send lines ahead, but after rec_start: with after_pause=true each one waits until the human has spoken and gone quiet (when nothing is recording it is said at once). You do not hear the human's words.",
+        tool("say", "Speak a line aloud: text-to-speech that the human hears and the clip records, with subtitles. 1-2 short sentences, in Russian. Making the voice takes a second or two, so prepare lines ahead: with after_pause=true the line waits until the human has spoken and gone quiet. You do not hear the human's words.",
              json!({"text": {"type": "string"},
                     "pronounce": {"type": "string", "description": "What the voice should read if it differs from the text, e.g. foreign names in Cyrillic: \"Клод\""},
                     "after_pause": {"type": "boolean", "description": "While recording: wait for the human to finish talking"}}), &["text"]),

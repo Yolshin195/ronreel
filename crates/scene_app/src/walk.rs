@@ -14,11 +14,12 @@ use scene_core::SceneDef;
 
 use crate::scene::{srgb, v3};
 
+/// Середина стоянки, чуть выше земли карты (`CAMP` в `tools/world/layout.py`).
+const CAMP: Vec3 = Vec3::new(25.0, -43.66, -196.0);
 const FONT: &str = "fonts/DejaVuSans.ttf";
 
 /// Окно прогулки. Размер — `WALK_SIZE=1280x720`.
 pub fn run(assets: String, def: SceneDef, start: Option<String>, phone: phone::Options, port: Option<u16>) {
-    let (link, inbox) = phone::tools::link();
     let size = std::env::var("WALK_SIZE").ok().and_then(|s| {
         let (w, h) = s.split_once('x')?;
         Some((w.parse().ok()?, h.parse().ok()?))
@@ -50,11 +51,12 @@ pub fn run(assets: String, def: SceneDef, start: Option<String>, phone: phone::O
         DuskWorldPlugin { root: format!("worlds/{world}") },
         DuskWalkPlugin { root: format!("worlds/{world}"), start },
         companion::CompanionPlugin,
+        // стоянка у западного края карты: въездом к дороге
+        camp_lot::CampLotPlugin { at: Transform::from_translation(CAMP).with_rotation(Quat::from_rotation_y(std::f32::consts::PI)) },
     ))
-    .insert_resource(inbox)
     .add_plugins(crate::walk_phone::WalkPhonePlugin(phone))
-    .add_systems(Startup, light_and_camera)
-    .add_plugins(crate::valley::ValleyMcp { port, phone: link });
+    .add_plugins(crate::valley::ValleyMcp { port })
+    .add_systems(Startup, light_and_camera);
     if !test {
         app.add_plugins(hud::HudPlugin { font: FONT.into() });
     }

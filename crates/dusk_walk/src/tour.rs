@@ -199,9 +199,9 @@ fn tour(
     };
     let now = t.next;
     let leg = match leg {
-        Leg::Near(p) => {
-            let Some(at) = homes.iter().next().and_then(|(e, _)| cars_at.get(e).ok()) else { return };
-            let g = at.transform_point(Vec3::new(p.x, 0.0, p.y));
+        Leg::Near(to) => {
+            let Some(at) = homes.iter().filter_map(|(e, _)| cars_at.get(e).ok()).min_by(|a, b| a.translation().distance(p.translation).total_cmp(&b.translation().distance(p.translation))) else { return };
+            let g = at.transform_point(Vec3::new(to.x, 0.0, to.y));
             t.legs[now] = Leg::To(Vec2::new(g.x, g.z));
             t.legs[now].clone()
         }
@@ -296,13 +296,20 @@ fn tour(
         Leg::Drive(goal) => {
             view.leaving = true;
             view.photo = 0.0;
-            // сел в первый же дом с рулём
+            // сел в ближайший дом с рулём
             if seated.0.is_none() {
-                let Some((home, seat)) = homes.iter().find_map(|(e, h)| Some((e, h.0.seats.iter().find(|s| s.kind == SeatKind::Drive)?.clone()))) else { return };
+                let near = |e: Entity| cars_at.get(e).map_or(f32::MAX, |g| g.translation().distance(p.translation));
+                let Some((home, seat)) = homes
+                    .iter()
+                    .filter_map(|(e, h)| Some((e, h.0.seats.iter().find(|s| s.kind == SeatKind::Drive)?.clone())))
+                    .min_by(|a, b| near(a.0).total_cmp(&near(b.0)))
+                else {
+                    return;
+                };
                 if t.trace {
                     // во что упираются коробки машины ещё до старта
                     let at = cars_at.get(home).unwrap();
-                    let spec = home_drive::VehicleSpec::parse(&std::fs::read_to_string(format!("assets/homes/vehicles/{}.ron", homes.get(home).unwrap().1.0.shell)).unwrap()).unwrap();
+                    let spec = home_drive::VehicleSpec::parse(&std::fs::read_to_string(format!("assets/homes/driving/{}.ron", homes.get(home).unwrap().1.0.shell)).unwrap()).unwrap();
                     for (c, s) in &spec.body {
                         for i in 0..12 {
                             for k in [-1.0, 1.0] {

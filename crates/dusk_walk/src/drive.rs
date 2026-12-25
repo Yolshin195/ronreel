@@ -18,7 +18,7 @@ use home_walk::{Player, PlayerInput, Walker};
 
 use crate::view::View;
 
-/// Настройки машины этого дома: `homes/vehicles/<кузов>.ron`.
+/// Настройки машины этого дома: `homes/driving/<кузов>.ron`.
 #[derive(Component)]
 struct SpecFile(Handle<RonText>);
 
@@ -62,7 +62,7 @@ impl Plugin for DrivePlugin {
 
 fn load_specs(mut commands: Commands, new: Query<(Entity, &Home), Added<Home>>, server: Res<AssetServer>) {
     for (e, h) in &new {
-        commands.entity(e).insert(SpecFile(server.load(format!("homes/vehicles/{}.ron", h.0.shell))));
+        commands.entity(e).insert(SpecFile(server.load(format!("homes/driving/{}.ron", h.0.shell))));
     }
 }
 

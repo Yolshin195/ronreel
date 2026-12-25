@@ -2249,6 +2249,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "camp_lot"
+version = "0.1.0"
+dependencies = [
+ "avian3d",
+ "bevy",
+ "home_walk",
+ "serde",
+]
+
+[[package]]
 name = "cast"
 version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5498,6 +5508,7 @@ dependencies = [
  "base64 0.22.1",
  "bevy",
  "bevy_egui",
+ "camp_lot",
  "color_quant",
  "companion",
  "cpal 0.18.2",

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/scene_core", "crates/phone", "crates/scene_app", "crates/home_walk", "crates/dusk_world", "crates/dusk_walk", "crates/home_drive", "crates/companion"]
+members = ["crates/scene_core", "crates/phone", "crates/scene_app", "crates/home_walk", "crates/dusk_world", "crates/dusk_walk", "crates/home_drive", "crates/companion", "crates/camp_lot"]
 # `cargo run --release` из корня запускает проигрыватель.
 default-members = ["crates/scene_app"]
 
@@ -18,8 +18,8 @@ opt-level = 3
 # Сборка для браузера: `cargo build --profile web --target wasm32-unknown-unknown -p home_walk`.
 [profile.web]
 inherits = "release"
-opt-level = "s"
-lto = "thin"
-codegen-units = 4
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
 strip = "debuginfo"
 panic = "abort"

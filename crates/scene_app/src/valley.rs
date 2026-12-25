@@ -1,9 +1,8 @@
 //! Claude на большой карте через MCP: `cargo run --release -- --walk`, потом
 //! `claude mcp add --transport http ronreel http://127.0.0.1:8765/mcp`.
 //!
-//! Сервер общий с живым режимом (`mcp.rs`). Здесь только слова: инструмент →
-//! просьба персонажу ([`companion::mind`]). Телефон и голос — инструменты
-//! крейта `phone`: реплика сразу попадает и в динамики, и в ролик.
+//! Сервер общий с живым режимом (`mcp.rs`), голос — тот же, что у камеры.
+//! Здесь только слова: инструмент → просьба персонажу ([`companion::mind`]).
 //! Ещё здесь его глаза: вторая камера, которая включается на один снимок.
 
 use bevy::camera::{ImageRenderTarget, RenderTarget};
@@ -20,6 +19,7 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use phone::{voice, Line};
 use crate::mcp::Host;
 use crate::walk::Def;
 
@@ -28,18 +28,6 @@ const NAME: &str = "claude";
 
 pub struct ValleyMcp {
     pub port: Option<u16>,
-    pub phone: phone::tools::Link,
-}
-
-/// Просьбы персонажу Claude изнутри игры, а не из MCP.
-#[derive(Resource)]
-pub struct Orders(Mutex<Sender<Request>>);
-
-impl Orders {
-    pub fn give(&self, order: Order) {
-        // ответ никому не нужен
-        let _ = self.0.lock().unwrap().send(Request { order, reply: channel().0 });
-    }
 }
 
 impl Plugin for ValleyMcp {
@@ -47,12 +35,13 @@ impl Plugin for ValleyMcp {
         let (tx, rx) = channel();
         let (look, looks) = channel();
         app.insert_resource(Inbox(Mutex::new(rx)))
-            .insert_resource(Orders(Mutex::new(tx.clone())))
             .insert_resource(Asked(Mutex::new(looks)))
             .add_systems(Startup, open_eyes)
             .add_systems(PostUpdate, see.after(home_walk::walk::hold_seated).before(TransformSystems::Propagate));
         let Some(port) = self.port else { return };
-        match crate::mcp::serve(Arc::new(Valley { orders: Mutex::new(tx), look: Mutex::new(look), phone: self.phone.clone() }), port) {
+        let (phone, inbox) = phone::tools::link();
+        app.insert_resource(inbox);
+        match crate::mcp::serve(Arc::new(Valley { orders: Mutex::new(tx), look: Mutex::new(look), phone: Mutex::new(phone) }), port) {
             Ok(url) => println!("MCP-сервер: {url}\nПозвать Claude: claude mcp add --transport http ronreel {url}"),
             Err(e) => eprintln!("{e}"),
         }
@@ -62,7 +51,8 @@ impl Plugin for ValleyMcp {
 struct Valley {
     orders: Mutex<Sender<Request>>,
     look: Mutex<Sender<Sender<Answer>>>,
-    phone: phone::tools::Link,
+    /// Телефон снимает и пишет реплики: они звучат и в мире, и в ролике.
+    phone: Mutex<phone::tools::Link>,
 }
 
 const ABOUT: &str = "You are Claude, a character in a 3D valley at dusk: a traveller in a terracotta coat with a camp lantern for a head. \
@@ -70,7 +60,7 @@ The human walks in the same world from the game window (people: \"player\"). You
 Call look_around first: it gives people, seats, things, places and their names. Use see to look through your own eyes. \
 When the human talks to you in this chat, answer inside the world: act, and speak with say (short lines in Russian, 1-2 sentences). They do not hear chat text while playing, and you do not hear their voice. \
 Stay near them unless asked otherwise: follow(\"player\") keeps walking after them and boards the bus when they drive. \
-A phone on a tripod stands by the campfire in front of two camp chairs (seats chair_left, chair_right): it films vertical clips of the two of you with both voices. To film: sit in a chair, check the frame with phone_look, and when the human asks, rec_start; prepare your lines with say(after_pause=true) so you never talk over them; phone_hint shows them what to say next. To carry the phone, walk_to its x, z from phone_status, then phone_take.";
+A phone on a tripod by the campfire films vertical clips: sit in a chair next to the human, check the shot with phone_look, record with rec_start only when they ask; your say lines get into the clip.";
 
 impl Host for Valley {
     fn about(&self) -> &'static str {
@@ -90,6 +80,8 @@ impl Host for Valley {
             tool("stop", "Stop walking or following and stay here.", json!({}), &[]),
             tool("sit", "Walk to a free seat and sit down: by the campfire, on a camp chair, inside the bus. Ids are in look_around (seats), e.g. \"log\" or \"bus_glade.sofa\".", json!({"seat": text("Seat id or part of its label"), "wait_seconds": wait}), &["seat"]),
             tool("stand_up", "Stand up from the seat.", json!({}), &[]),
+            tool("say", "Say a line aloud: a voice in the human's speakers and a caption over your head; your lantern glows brighter while you speak. Short lines, in Russian.",
+                 json!({"text": text("What to say"), "pronounce": text("What the voice should read if it differs from the text, e.g. foreign names in Cyrillic"), "after_pause": json!({"type": "boolean", "description": "While a clip is being recorded: wait until the human has spoken and gone quiet"})}), &["text"]),
             tool("wave", "Wave your hand to the human.", json!({}), &[]),
             tool("look_at", "Turn to a person, place or thing and keep looking at it.", json!({"target": text("Name from look_around")}), &["target"]),
             tool("use", "Open or close the nearest door or awning: walks up to it first.", json!({"thing": text("\"door\" or \"awning\"; default the nearest")}), &[]),
@@ -97,16 +89,13 @@ impl Host for Valley {
             tool("status", "What you are doing now, metres left to walk, and how the last order ended.", json!({}), &[]),
             tool("wait", "Let some seconds pass (max 60).", json!({"seconds": {"type": "number"}}), &["seconds"]),
         ]);
-        if let Some(list) = all.as_array_mut() {
-            list.extend(phone::tools::tools());
-        }
+        // телефон со своими инструментами; реплика общая, она уже есть выше
+        let phone = phone::tools::tools().into_iter().filter(|t| t["name"] != "say");
+        all.as_array_mut().expect("список").extend(phone);
         all
     }
 
     fn call(&self, name: &str, a: &Value) -> Answer {
-        if let Some(done) = phone::tools::call(&self.phone, NAME, name, a) {
-            return done;
-        }
         let s = |k: &str| a.get(k).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
         let f = |k: &str| a.get(k).and_then(Value::as_f64).map(|x| x as f32);
         let limit = f("wait_seconds").unwrap_or(45.0).clamp(0.0, 100.0);
@@ -128,6 +117,7 @@ impl Host for Valley {
             "stop" => self.ask(Order::Stop),
             "sit" => self.finish(Order::Sit { seat: need("seat")? }, limit),
             "stand_up" => self.ask(Order::Stand),
+            "say" => self.say(need("text")?, s("pronounce"), a.get("after_pause").and_then(Value::as_bool).unwrap_or(false)),
             "wave" => self.ask(Order::Wave),
             "look_at" => self.ask(Order::LookAt { target: need("target")? }),
             "use" => self.finish(Order::Use { thing: s("thing").unwrap_or_default() }, limit),
@@ -137,7 +127,10 @@ impl Host for Valley {
                 std::thread::sleep(Duration::from_secs_f32(t));
                 self.ask(Order::Status)
             }
-            _ => Err(format!("нет инструмента «{name}»")),
+            _ => {
+                let link = self.phone.lock().unwrap().clone();
+                phone::tools::call(&link, NAME, name, a).unwrap_or_else(|| Err(format!("нет инструмента «{name}»")))
+            }
         }
     }
 }
@@ -163,6 +156,39 @@ impl Valley {
                 return Ok(json!({"still": st["doing"], "distance_left": st["distance_left"], "started": started["started"], "note": "иду дальше; спроси status"}));
             }
         }
+    }
+
+    /// Реплика. Голос готовится здесь, в потоке запроса: игра не ждёт. Звучит она
+    /// через телефон, поэтому попадает и в ролик, если он пишется.
+    fn say(&self, text: String, pronounce: Option<String>, after_pause: bool) -> Answer {
+        let made = voice::for_actor(NAME, pronounce.as_deref().unwrap_or(&text));
+        // не перебиваем самого себя
+        let from = Instant::now();
+        while from.elapsed() < Duration::from_secs(60) && self.ask(Order::Status)?["speaking"] == true {
+            std::thread::sleep(Duration::from_millis(80));
+        }
+        let mut trouble = None;
+        let clip = made.unwrap_or_else(|e| {
+            trouble = Some(e);
+            None
+        });
+        let clip = clip.map(Arc::new);
+        let phone = self.phone.lock().unwrap().clone();
+        let mut out = phone.say(Line { actor: NAME.into(), text: text.clone(), clip: clip.clone(), after_pause })?;
+        if !after_pause {
+            // подпись над головой; сколько читать глазами, если голоса нет
+            let mut seconds = 1.6 + text.chars().count() as f32 * 0.065;
+            let mut levels = vec![];
+            if let Some(clip) = clip {
+                seconds = clip.seconds() + 0.5;
+                levels = (0..(clip.seconds() * 30.0) as usize).map(|i| clip.level_at(i as f32 / 30.0)).collect();
+            }
+            out = self.ask(Order::Say { text, seconds, levels })?;
+        }
+        if let Some(e) = trouble {
+            out["voice_error"] = json!(e);
+        }
+        Ok(out)
     }
 }
 
@@ -231,7 +257,7 @@ fn see(
     e.seen = true;
     let waiting = std::mem::take(&mut e.waiting);
     commands.spawn(Screenshot::image(e.image.clone())).observe(move |c: On<ScreenshotCaptured>| {
-        let picture = phone::jpeg(&c.image, 960, 540);
+        let picture = crate::camcorder::jpeg(&c.image, 960, 540);
         for reply in &waiting {
             let _ = reply.send(picture.clone());
         }
