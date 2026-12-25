@@ -236,8 +236,9 @@ fn stance(phase: f32, k: f32, seat: Option<(SeatKind, f32)>, size: &Size, look: 
     }
     if phone.0 > 0.0 {
         let (arm, fore) = if phone.1 { (-1.5, -0.15) } else { (-1.05, -0.75) };
-        j[4] = j[4].slerp(rx(arm), phone.0);
-        j[6] = j[6].slerp(rx(fore), phone.0);
+        // `arm_l` названа от зрителя: это правая рука самого персонажа
+        j[3] = j[3].slerp(rx(arm), phone.0);
+        j[5] = j[5].slerp(rx(fore), phone.0);
     }
     if wave > 0.0 {
         let k = (wave / 0.3).min(1.0);
