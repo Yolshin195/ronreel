@@ -340,6 +340,9 @@ fn on_model_ready(
     mut toggles: Query<(&mut Toggle, &ChildOf)>,
 ) {
     loading.ready += 1;
+    if loading.done() {
+        info!("готово: {} моделей", loading.total);
+    }
     let Ok(shell) = shells.get(ready.entity) else { return };
     for e in children.iter_descendants(ready.entity) {
         let Ok((name, tf)) = names.get(e) else { continue };

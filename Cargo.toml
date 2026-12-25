@@ -18,8 +18,8 @@ opt-level = 3
 # Сборка для браузера: `cargo build --profile web --target wasm32-unknown-unknown -p home_walk`.
 [profile.web]
 inherits = "release"
-opt-level = "s"
-lto = "thin"
-codegen-units = 4
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
 strip = "debuginfo"
 panic = "abort"
