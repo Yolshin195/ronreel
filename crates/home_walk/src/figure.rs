@@ -74,6 +74,8 @@ struct Body {
     yaw: f32,
     settled: bool,
     voice: f32,
+    /// Разговаривает ли, 0..1: в отличие от `voice`, не гаснет между словами.
+    talk: f32,
     t: f32,
 }
 
@@ -112,7 +114,7 @@ impl Plugin for FigurePlugin {
 
 fn dress(mut commands: Commands, server: Res<AssetServer>, new: Query<(Entity, &Figure, &Walker), Added<Figure>>) {
     for (e, f, w) in &new {
-        let body = Body { owner: e, joints: [None; COUNT], size: Size::default(), phase: 0.0, speed: 0.0, yaw: w.yaw, settled: false, voice: 0.0, t: 0.0 };
+        let body = Body { owner: e, joints: [None; COUNT], size: Size::default(), phase: 0.0, speed: 0.0, yaw: w.yaw, settled: false, voice: 0.0, talk: 0.0, t: 0.0 };
         let root = commands.spawn((Name::new("тело"), body, Transform::from_xyz(0.0, -FLOAT, 0.0), Visibility::default(), ChildOf(e))).id();
         // модель смотрит на +Z, а персонажи — на −Z
         commands.spawn((
@@ -208,7 +210,7 @@ fn seat_angles(h: f32, s: &Size) -> (f32, f32) {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn stance(phase: f32, k: f32, seat: Option<(SeatKind, f32)>, size: &Size, look: (f32, f32), act: &Acting, voice: f32, t: f32) -> Pose {
+fn stance(phase: f32, k: f32, seat: Option<(SeatKind, f32)>, size: &Size, look: (f32, f32), act: &Acting, (voice, talk): (f32, f32), t: f32) -> Pose {
     let wave = act.wave;
     let mut j = [Quat::IDENTITY; COUNT];
     let s = phase.sin() * k;
@@ -245,11 +247,23 @@ fn stance(phase: f32, k: f32, seat: Option<(SeatKind, f32)>, size: &Size, look: 
             j[1] = rx(breath);
         }
     }
-    // речь: ладонь ходит в такт, голова чуть кивает
-    if voice > 0.0 {
+    let lying = matches!(seat, Some((SeatKind::Lie, _)));
+    // речь: руки по очереди помогают словам, корпус подаётся вперёд
+    if talk > 0.0 && !lying {
         let beat = (t * 5.3).sin();
-        j[4] = j[4].slerp(rx(-0.55 + 0.12 * beat), voice * 0.8);
-        j[6] = j[6].slerp(rx(-1.05 + 0.3 * (t * 7.1).sin()), voice * 0.8);
+        // раз в несколько секунд ведущая рука меняется, иногда работают обе
+        let turn = (t * 0.9).sin();
+        let drives = matches!(seat, Some((SeatKind::Drive, _)));
+        for (arm, side, lead) in [(4, 1.0, 0.6 + turn), (3, -1.0, 0.6 - turn)] {
+            // за рулём одна рука всегда на руле
+            let k = if drives && arm == 3 { 0.0 } else { talk * lead.clamp(0.0, 1.0) };
+            let open = 0.16 + 0.1 * (t * 1.9 + side).sin();
+            j[arm] = j[arm].slerp(Quat::from_rotation_z(side * open) * rx(-0.62 + 0.14 * beat), k);
+            j[arm + 2] = j[arm + 2].slerp(rx(-1.35 + (0.2 + 0.25 * voice) * (t * 7.1 + side).sin()), k);
+        }
+        if !drives {
+            j[1] = rx(talk * (0.06 + 0.03 * (t * 1.3).sin())) * Quat::from_rotation_z(talk * 0.035 * (t * 1.1).sin()) * j[1];
+        }
     }
     if act.phone > 0.0 {
         let (arm, fore) = if act.selfie { (-1.5, -0.15) } else { (-1.05, -0.75) };
@@ -269,11 +283,12 @@ fn stance(phase: f32, k: f32, seat: Option<(SeatKind, f32)>, size: &Size, look: 
     for (joint, q) in act.gesture.iter().filter(|g| g.0 != Joint::Head) {
         j[*joint as usize] = j[*joint as usize].slerp(*q, act.gesture_k);
     }
-    let lying = matches!(seat, Some((SeatKind::Lie, _)));
     if !lying {
         let (yaw, pitch) = look;
         j[1] = Quat::from_rotation_y(yaw * 0.3) * j[1];
-        j[2] = Quat::from_rotation_y(yaw * 0.7) * rx(-pitch * 0.7 + voice * 0.07 * (t * 6.0).sin());
+        j[2] = Quat::from_rotation_y(yaw * 0.7) * rx(-pitch * 0.7 + voice * 0.12 * (t * 6.0).sin())
+            * Quat::from_rotation_y(talk * 0.1 * (t * 1.5).sin())
+            * Quat::from_rotation_z(talk * 0.07 * (t * 2.1).sin());
         if let Some((_, q)) = act.gesture.iter().find(|g| g.0 == Joint::Head) {
             j[2] *= Quat::IDENTITY.slerp(*q, act.gesture_k);
         }
@@ -306,6 +321,8 @@ fn pose(
         b.t += dt;
         act.wave = (act.wave - dt).max(0.0);
         b.voice += (act.voice - b.voice) * k(14.0);
+        let (talk, rate) = if act.voice > 0.05 { (1.0, 5.0) } else { (0.0, 1.6) };
+        b.talk += (talk - b.talk) * k(rate);
         let flat = if w.seat.is_some() { Vec2::ZERO } else { Vec2::new(v.x, v.z) };
         let speed = flat.length();
         b.speed += (speed - b.speed) * k(10.0);
@@ -352,7 +369,7 @@ fn pose(
             root.translation = root.translation.lerp(at, q);
             root.rotation = if kind.is_none() { rot } else { root.rotation.slerp(rot, q) };
         }
-        let p = stance(b.phase, stride, kind, &b.size, look, &act, b.voice, b.t);
+        let p = stance(b.phase, stride, kind, &b.size, look, &act, (b.voice, b.talk), b.t);
         let quick = if kind.is_none() && stride > 0.05 { k(24.0) } else { k(9.0) };
         for (e, goal) in b.joints.iter().zip(p.joints) {
             if let Some(mut t) = e.and_then(|e| joints.get_mut(e).ok()) {
@@ -422,7 +439,7 @@ mod tests {
 
     #[test]
     fn head_turns_to_the_look() {
-        let p = stance(0.0, 0.0, None, &Size::default(), (0.5, 0.0), &Acting::default(), 0.0, 0.0);
+        let p = stance(0.0, 0.0, None, &Size::default(), (0.5, 0.0), &Acting::default(), (0.0, 0.0), 0.0);
         let f = p.joints[1] * p.joints[2] * Vec3::Z;
         assert!((f.x.atan2(f.z) - 0.5).abs() < 0.02);
     }

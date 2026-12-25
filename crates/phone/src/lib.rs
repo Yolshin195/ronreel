@@ -337,6 +337,12 @@ impl Camcorder {
         self.eye
     }
 
+    /// Кто сейчас говорит на записи: ему стоит смотреть в объектив. Когда кадр
+    /// ставит сценарий, герои говорят друг с другом.
+    pub fn on_air(&self) -> Option<&str> {
+        (matches!(self.film, Phase::Rolling(_)) && self.staged.is_none()).then(|| self.playing.first().map(|p| p.line.actor.as_str())).flatten()
+    }
+
     /// Состояние для MCP.
     pub fn status(&self) -> Value {
         let r = |v: Vec3| json!([round(v.x), round(v.y), round(v.z)]);

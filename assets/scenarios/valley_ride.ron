@@ -16,7 +16,7 @@ Scenario(
         (at: 0.6, actor: "aleksey", action: Say(text: "Все на месте? Поехали!", duration: 2.0)),
         (at: 1.5, actor: "aleksey", action: Drive(to: "town")),
         (at: 4.5, actor: "camera", action: Follow(actor: "aleksey")),
-        (at: 6.0, actor: "claude", action: Say(text: "Окна закрыты, чайник пустой, дорога свободна.", duration: 3.0)),
+        (at: 6.0, actor: "claude", action: Say(text: "Чайник пустой, дорога свободна.", duration: 3.0)),
         (at: 12.0, actor: "aleksey", action: Say(text: "Тогда в городок, за кофе.", duration: 2.5)),
     ],
 )

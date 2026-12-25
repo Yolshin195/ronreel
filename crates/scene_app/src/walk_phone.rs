@@ -25,7 +25,8 @@ pub struct WalkPhonePlugin(pub phone::Options);
 impl Plugin for WalkPhonePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(PhonePlugin(self.0.clone()))
-            .add_systems(Update, (tell, look_like_window, introduce, seat_claude).before(PhoneSet));
+            .add_systems(Update, (tell, look_like_window, introduce, seat_claude).before(PhoneSet))
+            .add_systems(Update, face_lens.after(PhoneSet));
     }
 }
 
@@ -91,6 +92,15 @@ fn look_like_window(mut commands: Commands, def: Res<Def>, new: Query<Entity, Ad
 fn introduce(mut commands: Commands, new: Query<(Entity, &Name, Has<Player>), (Added<Walker>, Or<(With<Player>, With<Lantern>)>)>) {
     for (e, name, human) in &new {
         commands.entity(e).insert(OnCamera { name: name.to_string(), human });
+    }
+}
+
+/// Пока Claude говорит на записи, он смотрит в объектив, а потом снова на человека.
+fn face_lens(cam: Option<Res<Camcorder>>, mut all: Query<(&OnCamera, &mut companion::mind::Mind)>) {
+    let Some(cam) = cam else { return };
+    let Some(name) = cam.on_air() else { return };
+    for (_, mut m) in all.iter_mut().filter(|(who, _)| who.name == name) {
+        m.look(cam.place(), 0.4);
     }
 }
 

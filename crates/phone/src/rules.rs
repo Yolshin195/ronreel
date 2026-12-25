@@ -211,8 +211,33 @@ pub struct Subtitle {
 }
 
 /// Разбить реплику на куски не длиннее `max` знаков, по словам и по концам
-/// фраз. Время куска — пропорционально его длине.
+/// фраз. Куски ровные: последнее слово не остаётся на экране в одиночку.
+/// Время куска — пропорционально его длине.
 pub fn subtitles(text: &str, max: usize) -> Vec<Subtitle> {
+    let mut parts = pieces(text, max);
+    for limit in (max / 2..max).rev() {
+        let tighter = pieces(text, limit);
+        if tighter.len() > parts.len() {
+            break;
+        }
+        if tighter.iter().all(|p| p.chars().count() <= max) {
+            parts = tighter;
+        }
+    }
+    let total: usize = parts.iter().map(|p| p.chars().count()).sum();
+    let mut at = 0usize;
+    parts
+        .into_iter()
+        .map(|text| {
+            let n = text.chars().count();
+            let from = at as f32 / total.max(1) as f32;
+            at += n;
+            Subtitle { text, from, to: at as f32 / total.max(1) as f32 }
+        })
+        .collect()
+}
+
+fn pieces(text: &str, max: usize) -> Vec<String> {
     let mut parts: Vec<String> = Vec::new();
     let mut cur = String::new();
     for w in text.split_whitespace() {
@@ -231,17 +256,7 @@ pub fn subtitles(text: &str, max: usize) -> Vec<Subtitle> {
     if !cur.is_empty() {
         parts.push(cur);
     }
-    let total: usize = parts.iter().map(|p| p.chars().count()).sum();
-    let mut at = 0usize;
     parts
-        .into_iter()
-        .map(|text| {
-            let n = text.chars().count();
-            let from = at as f32 / total.max(1) as f32;
-            at += n;
-            Subtitle { text, from, to: at as f32 / total.max(1) as f32 }
-        })
-        .collect()
 }
 
 /// Ждать, пока человек договорит: услышать его голос и потом тишину.
@@ -342,6 +357,8 @@ mod tests {
         assert!((s.last().unwrap().to - 1.0).abs() < 1e-6);
         assert!(s.windows(2).all(|w| w[0].to == w[1].from));
         assert!(subtitles("  ", 30).is_empty());
+        let s = subtitles("Приходите ещё. К следующему разу что-нибудь построим!", 44);
+        assert!(s.iter().all(|p| p.text.chars().count() > 12), "{s:?}");
     }
 
     #[test]

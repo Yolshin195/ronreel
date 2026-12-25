@@ -86,6 +86,9 @@ struct Way {
     door: bool,
 }
 
+/// На какой высоте смотрит, когда просят посмотреть на точку карты.
+const POINT_EYES: f32 = 1.2;
+
 type Route = Option<(Vec<Way>, f32)>;
 
 #[derive(Component)]
@@ -120,6 +123,13 @@ pub struct Line {
     pub t: f32,
     pub seconds: f32,
     levels: Vec<f32>,
+}
+
+impl Mind {
+    /// Смотреть в точку столько секунд: рассказывать в объектив, а не вбок.
+    pub fn look(&mut self, at: Vec3, seconds: f32) {
+        self.gaze = Some((Aim::Point(at - Vec3::Y * POINT_EYES), seconds));
+    }
 }
 
 impl Default for Mind {
@@ -681,7 +691,7 @@ fn gaze(me: &mut MeItem, scene: &Scene, dt: f32) {
         }
     }
     let at = match me.mind.gaze {
-        Some((Aim::Point(p), _)) => Some(p + Vec3::Y * 1.2),
+        Some((Aim::Point(p), _)) => Some(p + Vec3::Y * POINT_EYES),
         Some((Aim::Thing(t), _)) => scene.eyes(t),
         None if me.act.shade => None,
         None => scene.human().and_then(|h| scene.eyes(h)).filter(|p| p.distance(eye) < 9.0),

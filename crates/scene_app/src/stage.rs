@@ -7,6 +7,7 @@
 //! записать ролик. Шаги с `at: 0.0` — расстановка до начала записи: герои
 //! расходятся по местам, и только потом камера пишет.
 
+use avian3d::prelude::{Collider, ShapeCastConfig, SpatialQuery, SpatialQueryFilter};
 use bevy::prelude::*;
 use companion::mind::{obey, Me, Mind, Order};
 use companion::survey::Ways;
@@ -698,7 +699,7 @@ fn perform(
 }
 
 /// Кадр режиссёра на этот миг.
-fn shoot(mut stage: ResMut<Stage>, time: Res<Time>, scene: Scene, space: avian3d::prelude::SpatialQuery, cars: Query<(&Transform, &Vehicle), Without<Walker>>, mut cam: ResMut<Camcorder>) {
+fn shoot(mut stage: ResMut<Stage>, time: Res<Time>, scene: Scene, space: SpatialQuery, cars: Query<(&Transform, &Vehicle), Without<Walker>>, mut cam: ResMut<Camcorder>) {
     if stage.freed {
         return;
     }
@@ -724,9 +725,17 @@ fn shoot(mut stage: ResMut<Stage>, time: Res<Time>, scene: Scene, space: avian3d
                 }
             };
             // не под землёй
-            use avian3d::prelude::SpatialQueryFilter;
-            if let Some(h) = space.cast_ray(goal + Vec3::Y * 5.0, Dir3::NEG_Y, 9.0, true, &SpatialQueryFilter::from_mask([home_walk::Layer::World])) {
+            let world = SpatialQueryFilter::from_mask([home_walk::Layer::World]);
+            if let Some(h) = space.cast_ray(goal + Vec3::Y * 5.0, Dir3::NEG_Y, 9.0, true, &world) {
                 goal.y = goal.y.max(goal.y + 5.0 - h.distance + 0.7);
+            }
+            // и не за деревом
+            let top = look + Vec3::Y * if car.is_some() { 1.2 } else { 0.3 };
+            if let Ok(d) = Dir3::new(goal - top) {
+                let c = ShapeCastConfig { max_distance: goal.distance(top), ignore_origin_penetration: true, ..default() };
+                if let Some(h) = space.cast_shape(&Collider::sphere(0.5), top, Quat::IDENTITY, d, &c, &world) {
+                    goal = top + d * h.distance.max(if car.is_some() { 5.5 } else { 1.0 });
+                }
             }
             let at = eye.map_or(goal, |e| e.lerp(goal, 1.0 - (-dt * 5.0).exp()));
             *eye = Some(at);

@@ -121,7 +121,7 @@ pub fn tools() -> Vec<Value> {
     };
     vec![
         tool("phone_status", "The phone that films vertical 9:16 clips and takes photos: phase, seconds, microphone, whether the human is speaking right now, who holds it, position, aim, characters in the world, last clip.", json!({}), &[]),
-        tool("phone_take", "Pick the phone up from its tripod (stand within 1.8 m) or take it out of your pocket. Then you film where you face.", json!({}), &[]),
+        tool("phone_take", "Pick the phone up from its tripod (stand within 1.8 m: walk to its x, z from phone_status) or take it out of your pocket. Then you film where you face.", json!({}), &[]),
         tool("phone_pocket", "Put the phone you hold into your pocket.", json!({}), &[]),
         tool("phone_place", "Put the phone you hold on its tripod right in front of you.", json!({}), &[]),
         tool("phone_aim", "Choose the shot. Every field is optional. target: a character, \"both\" (everyone nearby), or \"x, y, z\". mode: still (fixed), track (turns after the target), fly (floats in front of the target). size: close, medium, wide. lens: back, or front (a selfie when the phone is in the hand). Moves are smooth, fine while recording. Check with phone_look.",
