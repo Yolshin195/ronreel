@@ -163,14 +163,14 @@ pub fn frame(eye: V3, heads: &[V3], size: ShotSize, aspect: f32) -> Option<Frami
         for h in heads {
             let d = (h.0 - eye.0, h.2 - eye.2);
             let depth = (d.0 * ahead.0 + d.1 * ahead.1).max(0.3);
-            let side = (d.0 * right.0 + d.1 * right.1).abs() + 0.42;
+            let side = (d.0 * right.0 + d.1 * right.1).abs() + 0.38;
             tan = tan.max(side / depth / aspect);
         }
     }
     let fov = (2.0 * tan.atan().to_degrees()).clamp(8.0, 85.0);
     // Чем шире кадр, тем ниже центр: над головами не должно быть пусто.
     let shown = (fov / 2.0).to_radians().tan() * dist;
-    let drop = if heads.len() > 1 { (shown * 0.3).min(0.6) } else { drop };
+    let drop = if heads.len() > 1 { (shown * 0.17).min(0.4) } else { drop };
     Some(Framing { target: (mid.0, mid.1 - drop, mid.2), fov })
 }
 

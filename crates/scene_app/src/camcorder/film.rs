@@ -176,9 +176,10 @@ pub fn develop(t: Take) -> Result<Done, String> {
     sound::write_wav(&mic_wav, &mic)?;
     sound::write_wav(&claude_wav, &claude)?;
     // Оба голоса — к одной громкости, затем весь ролик к −14 LUFS, как в
-    // Shorts и Reels. У микрофона срезаем гул ниже 80 Гц и ровный шум.
+    // Shorts и Reels. У микрофона срезаем гул ниже 80 Гц и ровный шум;
+    // шумодав задерживает звук на 1200 отсчётов (измерено) — возвращаем.
     let voices = format!(
-        "[1:a]highpass=f=80,afftdn=nr=8:nf=-45,volume={:.3}[m];[2:a]volume={:.3}[c];[m][c]amix=inputs=2:normalize=0",
+        "[1:a]highpass=f=80,afftdn=nr=8:nf=-45,atrim=start_sample=1200,asetpts=PTS-STARTPTS,volume={:.3}[m];[2:a]volume={:.3}[c];[m][c]amix=inputs=2:normalize=0",
         g_mic.unwrap_or(0.0),
         g_claude.unwrap_or(0.0)
     );

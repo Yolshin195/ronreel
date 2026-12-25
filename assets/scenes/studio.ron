@@ -57,8 +57,8 @@ SceneDef(
             (min: (-8.2, -2.5), max: (-7.0, -1.5)),
         ],
         circles: [
-            (center: (1.85, -0.75), radius: 0.3),    // кресла для съёмки
-            (center: (2.95, -0.75), radius: 0.3),
+            (center: (1.93, -0.75), radius: 0.3),    // кресла для съёмки
+            (center: (2.87, -0.75), radius: 0.3),
             (center: (3.2, -3.0), radius: 0.85),     // костёр
             (center: (1.45, -2.1), radius: 0.32),    // кресло у костра
             (center: (-4.6, 0.9), radius: 0.32),     // кресла под тентом
@@ -80,8 +80,8 @@ SceneDef(
         ],
         rooms: [(area: (min: (-6.62, -3.14), max: (-0.2, -0.86)), floor: 0.6, ceiling: 2.9)],
         seats: {
-            "chair_left": (at: (1.85, -0.02, -0.75), yaw: 8.0, stand: (1.9, -0.1)),
-            "chair_right": (at: (2.95, -0.02, -0.75), yaw: -8.0, stand: (2.9, -0.1)),
+            "chair_left": (at: (1.93, -0.02, -0.75), yaw: 8.0, stand: (1.95, -0.1)),
+            "chair_right": (at: (2.87, -0.02, -0.75), yaw: -8.0, stand: (2.85, -0.1)),
             "fire_bench_left": (at: (2.7, 0.0, -4.8), yaw: 0.0, stand: (2.7, -4.2)),
             "fire_bench_right": (at: (3.7, 0.0, -4.8), yaw: 0.0, stand: (3.7, -4.2)),
             "side_bench": (at: (5.15, 0.0, -2.8), yaw: -90.0, stand: (4.55, -2.8)),
@@ -126,8 +126,8 @@ SceneDef(
     objects: [
         (name: "location", model: "location_river", shape: Box(x: 1.0, y: 1.0, z: 1.0), fit: false),
         (name: "camper", model: "camper_rv", shape: Box(x: 7.5, y: 3.3, z: 2.4), position: (-3.0, 0.0, -2.0), fit: false),
-        (name: "chair_left", model: "camp_chair", shape: Box(x: 0.6, y: 0.9, z: 0.6), position: (1.85, 0.0, -0.75), rotation: (0.0, 8.0, 0.0), scale: (1.2, 1.2, 1.2), fit: false),
-        (name: "chair_right", model: "camp_chair", shape: Box(x: 0.6, y: 0.9, z: 0.6), position: (2.95, 0.0, -0.75), rotation: (0.0, -8.0, 0.0), scale: (1.2, 1.2, 1.2), fit: false),
+        (name: "chair_left", model: "camp_chair", shape: Box(x: 0.6, y: 0.9, z: 0.6), position: (1.93, 0.0, -0.75), rotation: (0.0, 8.0, 0.0), scale: (1.2, 1.2, 1.2), fit: false),
+        (name: "chair_right", model: "camp_chair", shape: Box(x: 0.6, y: 0.9, z: 0.6), position: (2.87, 0.0, -0.75), rotation: (0.0, -8.0, 0.0), scale: (1.2, 1.2, 1.2), fit: false),
     ],
     actors: {
         "aleksey": (

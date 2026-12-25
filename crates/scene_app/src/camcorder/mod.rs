@@ -45,6 +45,8 @@ const HEAD: f32 = 1.35;
 const FINDER: (f32, f32) = (180.0, 320.0);
 /// Отсчёт перед записью по умолчанию.
 const COUNTDOWN: f32 = 3.0;
+/// Насколько картинка отстаёт от звука, с.
+const PICTURE_LAG: f64 = 0.02;
 /// Самый длинный ролик: чтобы забытая запись не заняла диск.
 const LIMIT: f64 = 600.0;
 
@@ -760,7 +762,9 @@ fn speak(
             }
         }
         if let Phase::Rolling(r) = &mut cam.film {
-            r.lines.push((now - r.t0, c.clip.clone()));
+            // Рот и субтитр появляются в кадре чуть позже звука (измерено по
+            // готовому ролику) — звук ставим на столько же позже.
+            r.lines.push((now - r.t0 + PICTURE_LAG, c.clip.clone()));
         }
         let subtitles = camcorder::subtitles(&c.text, 44);
         cam.playing.push(Playing { actor: c.actor, clip: c.clip, since: now, subtitles });
@@ -769,7 +773,7 @@ fn speak(
     speaking.0.retain(|k, _| *k == human);
     cam.playing.retain(|p| now - p.since < p.clip.seconds() as f64);
     for p in &cam.playing {
-        speaking.0.insert(p.actor.clone(), p.clip.level_at((now - p.since) as f32));
+        speaking.0.insert(p.actor.clone(), p.clip.level_at((now - p.since + PICTURE_LAG) as f32));
     }
 }
 
@@ -964,8 +968,13 @@ fn shoot(
         active = true;
         let flying = cam.in_flight.clone();
         flying.fetch_add(1, Ordering::SeqCst);
+        // Снимок текстуры в кадре один, поэтому Claude получает этот же.
+        let photos = std::mem::take(&mut cam.photos);
         commands.spawn(Screenshot::image(cam.image.clone())).observe(move |c: On<ScreenshotCaptured>| {
             flying.fetch_sub(1, Ordering::SeqCst);
+            for reply in &photos {
+                let _ = reply.send(jpeg(&c.image));
+            }
             match c.image.clone().try_into_dynamic() {
                 Ok(img) => film::send(&tx, index, img.into_rgba8().into_raw()),
                 Err(e) => warn!("кадр {index}: {e}"),
@@ -981,10 +990,13 @@ fn shoot(
         active = wanted && now - cam.last_frame >= gap;
     }
 
-    for reply in std::mem::take(&mut cam.photos) {
+    if !cam.photos.is_empty() && !matches!(cam.film, Phase::Rolling(_)) {
         active = true;
+        let photos = std::mem::take(&mut cam.photos);
         commands.spawn(Screenshot::image(cam.image.clone())).observe(move |c: On<ScreenshotCaptured>| {
-            let _ = reply.send(jpeg(&c.image));
+            for reply in &photos {
+                let _ = reply.send(jpeg(&c.image));
+            }
         });
     }
     if active {
