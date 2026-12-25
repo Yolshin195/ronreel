@@ -23,8 +23,9 @@ fn main() {
     });
     let mut window = Window { title: "Дома на колёсах".into(), resolution: size.unwrap_or((1280u32, 720u32)).into(), ..default() };
     if cfg!(target_arch = "wasm32") {
-        window.canvas = Some("#game".into());
+        window.canvas = Some("#walk".into());
         window.fit_canvas_to_parent = true;
+        window.prevent_default_event_handling = true;
     }
     app.add_plugins(
         DefaultPlugins
@@ -37,8 +38,11 @@ fn main() {
         HomePlugin(CampSource { dir: "homes".into(), camp: std::env::args().nth(1).unwrap_or_else(|| "camp".into()) }),
         WalkPlugin,
         sky::SkyPlugin,
-        hud::HudPlugin { font: "fonts/DejaVuSans.ttf".into() },
     ));
+    // для чистых кадров подсказки можно спрятать
+    if std::env::var("WALK_NO_HUD").is_err() {
+        app.add_plugins(hud::HudPlugin { font: "fonts/DejaVuSans.ttf".into() });
+    }
     if let Some(s) = shots::Shots::from_env() {
         app.insert_resource(s).add_systems(PostUpdate, shots::take.before(TransformSystems::Propagate));
     }

@@ -133,9 +133,24 @@ pub fn spawn_door(
     door
 }
 
-/// Довести дверь туда, куда велит `Door::open`.
-pub fn drive_doors(doors: Query<&Door, Changed<Door>>, mut joints: Query<&mut RevoluteJoint>) {
-    for d in &doors {
+/// Довести дверь туда, куда велит `Door::open`. Открытая дверь пропускает
+/// героя: иначе полотно упирается в того, кто стоит на пороге, и не пускает.
+pub fn drive_doors(
+    doors: Query<(&Door, &Children), Changed<Door>>,
+    mut joints: Query<&mut RevoluteJoint>,
+    leaves: Query<(), With<CollisionLayers>>,
+    mut commands: Commands,
+) {
+    for (d, leaf) in &doors {
+        for c in leaf.iter() {
+            if leaves.contains(c) {
+                let mut l = Layer::Door.group();
+                if d.open {
+                    l.filters.remove(Layer::Player);
+                }
+                commands.entity(c).insert(l);
+            }
+        }
         if let Ok(mut j) = joints.get_mut(d.joint) {
             j.motor.target_position = if d.open { d.open_angle } else { 0.0 };
         }

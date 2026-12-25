@@ -244,7 +244,7 @@ fn tour(
                 if t.trace {
                     // во что упираются коробки машины ещё до старта
                     let at = cars_at.get(home).unwrap();
-                    let spec = home_drive::VehicleSpec::parse(&std::fs::read_to_string(format!("assets/homes/vehicles/{}.ron", homes.get(home).unwrap().1.0.shell)).unwrap()).unwrap();
+                    let spec = home_drive::VehicleSpec::parse(&std::fs::read_to_string(format!("assets/homes/driving/{}.ron", homes.get(home).unwrap().1.0.shell)).unwrap()).unwrap();
                     for (c, s) in &spec.body {
                         for i in 0..12 {
                             for k in [-1.0, 1.0] {

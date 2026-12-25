@@ -93,7 +93,12 @@ fn parse_args() -> Args {
 
 fn main() {
     let assets = assets_dir();
-    let args = parse_args();
+    let mut args = parse_args();
+    // Просто `cargo run` — прогулка по долине. Файл сценария, --play и съёмка
+    // (`SCENE_VIDEO` и другие) открывают ролики, как раньше.
+    if args.scenario.is_none() && args.play.is_none() && args.edit.is_none() && !std::env::vars().any(|(k, _)| k.starts_with("SCENE_")) {
+        args.walk.get_or_insert(None);
+    }
     if let Some(start) = args.walk {
         match scene_core::SceneDef::load(&scene_core::set::scene_path(std::path::Path::new(&assets), "dusk")) {
             Ok(def) => return walk::run(assets, def, start),

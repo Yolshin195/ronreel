@@ -14,6 +14,8 @@ use scene_core::SceneDef;
 
 use crate::scene::{srgb, v3};
 
+/// Середина стоянки, чуть выше земли карты (`CAMP` в `tools/world/layout.py`).
+const CAMP: Vec3 = Vec3::new(25.0, -43.66, -196.0);
 const FONT: &str = "fonts/DejaVuSans.ttf";
 
 /// Окно прогулки. Размер — `WALK_SIZE=1280x720`.
@@ -49,6 +51,8 @@ pub fn run(assets: String, def: SceneDef, start: Option<String>) {
         DuskWorldPlugin { root: format!("worlds/{world}") },
         DuskWalkPlugin { root: format!("worlds/{world}"), start },
         companion::CompanionPlugin,
+        // стоянка у западного края карты: въездом к дороге
+        camp_lot::CampLotPlugin { at: Transform::from_translation(CAMP).with_rotation(Quat::from_rotation_y(std::f32::consts::PI)) },
     ))
     .add_systems(Startup, light_and_camera);
     if !test {

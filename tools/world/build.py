@@ -82,7 +82,7 @@ def rim():
     return [c for c in out if len(c)>1]
 def starts():
     a,b,c=[H_ for H_ in(STATION,TOWN,CAMP)]; hx,hy,hr=camp.HERO
-    L=[('glade','Поляна',hx,hy,camp.hero_z(),hr),('town','Городок',44,268,None,-25),('station','Заправка',94,133,None,-60),('camp','Стоянка',2,199,None,-80),('road','Дорога у поляны',-13,-27,None,10)]
+    L=[('glade','Поляна',-2.3,-4.9,g1(-2.3,-4.9)+.05,-20),('town','Городок',44,268,None,-25),('station','Заправка',94,133,None,-60),('camp','Стоянка',2,199,None,-80),('road','Дорога у поляны',-13,-27,None,10)]
     return [(k,n,x,y,h1(x,y)+.05 if z is None else z,r) for k,n,x,y,z,r in L]
 def walk_ron():
     P=lambda x,y,z:f'({r3(x)}, {r3(z)}, {r3(-y)})'
@@ -98,7 +98,7 @@ def map_ron():
     fx,fy=FIRE; it+=[('ball_play',fx-2.6,fy+.9,g1(fx-2.6,fy+.9)+.15),('crate',-6.6,-1.2,g1(-6.6,-1.2)+.23)]
     lx,ly=fx-1.48,fy-.85
     seat=lambda k,l,x,y,ex,ey,ez,yaw,ox,oy:f'        (key: "{k}", label: "{l}", kind: Sit, at: {P(x,y,g1(x,y))}, eye: {P(ex,ey,ez)}, yaw: {yaw}, pitch: -8, exit: {P(ox,oy,g1(ox,oy))}, reach: 1.4),\n'
-    return ('// Собрано tools/world/build.py: дома, вещи и места на большой карте.\n(\n    spawn: '+P(*camp.HERO[:2],camp.hero_z())+f',\n    spawn_yaw: {camp.HERO[2]},\n    homes: [\n        (home: "bus_glade", at: {P(hx,hy,0)}, yaw: {hr}),\n    ],\n    items: [\n'
+    return ('// Собрано tools/world/build.py: дома, вещи и места на большой карте.\n(\n    spawn: '+P(-2.3,-4.9,g1(-2.3,-4.9)+.05)+f',\n    spawn_yaw: -20,\n    homes: [\n        (home: "bus_glade", at: {P(hx,hy,0)}, yaw: {hr}),\n    ],\n    items: [\n'
         +''.join(f'        (model: "{n}", at: {P(x,y,z)}, yaw: {g.randrange(-5,6)}),\n' for n,x,y,z in it)+'    ],\n    seats: [\n'+seat('log','Сесть у костра',lx,ly,lx,ly,g1(lx,ly)+1.22,-35,lx-.5,ly-.6)+'    ],\n    colliders: [],\n    lights: [],\n)\n')
 def bus_glade():
     """автобус на поляне: тот же bus.ron, но стол и кресла заставки вместо вещей снаружи и свет заставки"""

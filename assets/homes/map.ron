@@ -1,7 +1,7 @@
 // Собрано tools/world/build.py: дома, вещи и места на большой карте.
 (
-    spawn: (2.42, 0.606, -0.62),
-    spawn_yaw: -6,
+    spawn: (-2.3, 0.069, 4.9),
+    spawn_yaw: -20,
     homes: [
         (home: "bus_glade", at: (-2.95, 0.0, -2.3), yaw: -26),
     ],
