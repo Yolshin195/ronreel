@@ -103,19 +103,32 @@ pub struct Spawned(pub CampDef);
 
 pub struct HomePlugin(pub CampSource);
 
-impl Plugin for HomePlugin {
+/// Общее для всех мест: чтение RON, двери и руль у загруженных моделей, тенты.
+/// [`HomePlugin`] ставит его сам. Нужен отдельно, если дома ставит другой крейт.
+pub struct HomeCorePlugin;
+
+impl Plugin for HomeCorePlugin {
     fn build(&self, app: &mut App) {
         app.init_asset::<RonText>()
             .init_asset_loader::<RonLoader>()
-            .insert_resource(self.0.clone())
             .init_resource::<Loading>()
+            .add_systems(Update, (move_toggles, brighten_glow))
+            .add_observer(on_model_ready);
+    }
+}
+
+impl Plugin for HomePlugin {
+    fn build(&self, app: &mut App) {
+        if !app.is_plugin_added::<HomeCorePlugin>() {
+            app.add_plugins(HomeCorePlugin);
+        }
+        app.insert_resource(self.0.clone())
             .init_resource::<Texts>()
             .add_systems(Startup, |s: Res<AssetServer>, src: Res<CampSource>, mut t: ResMut<Texts>| {
                 t.camp = s.load(format!("{}/{}.ron", src.dir, src.camp));
                 t.items = s.load(format!("{}/items.ron", src.dir));
             })
-            .add_systems(Update, (spawn_camp.run_if(|l: Res<Loading>| !l.spawned), move_toggles, brighten_glow))
-            .add_observer(on_model_ready);
+            .add_systems(Update, spawn_camp.run_if(|l: Res<Loading>| !l.spawned));
     }
 }
 
@@ -130,7 +143,7 @@ fn spawn_camp(
     let (Some(camp), Some(items)) = (texts.get(&t.camp), texts.get(&t.items)) else { return };
     let fail = |e: String| -> ! { panic!("{e}") };
     let camp: CampDef = parse("camp.ron", &camp.0).unwrap_or_else(|e| fail(e));
-    if t.homes.is_empty() {
+    if t.homes.is_empty() && !camp.homes.is_empty() {
         t.homes = camp.homes.iter().map(|h| server.load(format!("{}/{}.ron", src.dir, h.home))).collect();
         return;
     }
@@ -139,33 +152,15 @@ fn spawn_camp(
         return;
     }
     let lib: ItemLib = parse("items.ron", &items.0).unwrap_or_else(|e| fail(e));
+    let homes = camp.homes.iter().zip(homes).map(|(at, t)| parse(&at.home, &t.0).unwrap_or_else(|e| fail(e))).collect();
     let mut s = Spawner { server: &server, dir: &src.dir, lib: &lib, count: 0 };
 
     // земля и лагерь
     if camp.terrain.is_empty() {
         commands.spawn((Name::new("ground"), ground(Collider::half_space(Vec3::Y)), Transform::default()));
     }
-    let root = commands.spawn((Name::new("camp"), house_body(false), Transform::default())).id();
-    let land = s.model(&mut commands, root, &camp.ground, Transform::default());
-    if !camp.terrain.is_empty() {
-        commands.entity(land).insert(
-            ColliderConstructorHierarchy::new(None)
-                .with_constructor_for_name(&camp.terrain, ColliderConstructor::TrimeshFromMesh)
-                .with_layers_for_name(&camp.terrain, Layer::World.group()),
-        );
-    }
-    boxes(&mut commands, root, &camp.colliders);
-    s.lights(&mut commands, root, &camp.lights);
-    seats(&mut commands, root, &camp.seats);
-    for i in &camp.items {
-        s.item(&mut commands, root, Transform::default(), i);
-    }
-
-    for (at, text) in camp.homes.iter().zip(homes) {
-        let def: HomeDef = parse(&at.home, &text.0).unwrap_or_else(|e| fail(e));
-        s.home(&mut commands, def, Transform::from_translation(v(at.at)).with_rotation(Quat::from_rotation_y(at.yaw.to_radians())));
-    }
-    loading.total = s.count;
+    s.place(&mut commands, "camp", &camp, homes, Transform::default());
+    loading.total += s.count;
     loading.spawned = true;
     commands.insert_resource(Spawned(camp));
 }
@@ -190,15 +185,45 @@ fn seats(commands: &mut Commands, body: Entity, list: &[SeatDef]) {
     }
 }
 
-struct Spawner<'a> {
-    server: &'a AssetServer,
-    dir: &'a str,
-    lib: &'a ItemLib,
-    count: usize,
+/// Ставит в мир модели, свет, предметы и дома.
+pub struct Spawner<'a> {
+    pub server: &'a AssetServer,
+    /// Папка с домами внутри assets.
+    pub dir: &'a str,
+    pub lib: &'a ItemLib,
+    /// Сколько моделей поставлено: столько раз придёт `WorldInstanceReady`.
+    pub count: usize,
 }
 
 impl Spawner<'_> {
-    fn model(&mut self, commands: &mut Commands, parent: Entity, path: &str, tf: Transform) -> Entity {
+    /// Поставить место целиком: землю, постройки, предметы и дома. `at` —
+    /// куда попадёт начало координат места. Возвращает корень и дома.
+    pub fn place(&mut self, commands: &mut Commands, name: &str, camp: &CampDef, homes: Vec<HomeDef>, at: Transform) -> (Entity, Vec<Entity>) {
+        let root = commands.spawn((Name::new(name.to_string()), house_body(false), at)).id();
+        let land = self.model(commands, root, &camp.ground, Transform::default());
+        if !camp.terrain.is_empty() {
+            commands.entity(land).insert(
+                ColliderConstructorHierarchy::new(None)
+                    .with_constructor_for_name(&camp.terrain, ColliderConstructor::TrimeshFromMesh)
+                    .with_layers_for_name(&camp.terrain, Layer::World.group()),
+            );
+        }
+        boxes(commands, root, &camp.colliders);
+        self.lights(commands, root, &camp.lights);
+        seats(commands, root, &camp.seats);
+        for i in &camp.items {
+            self.item(commands, root, at, i);
+        }
+        let homes = camp
+            .homes
+            .iter()
+            .zip(homes)
+            .map(|(h, def)| self.home(commands, def, at * Transform::from_translation(v(h.at)).with_rotation(Quat::from_rotation_y(h.yaw.to_radians()))))
+            .collect();
+        (root, homes)
+    }
+
+    pub fn model(&mut self, commands: &mut Commands, parent: Entity, path: &str, tf: Transform) -> Entity {
         self.count += 1;
         let h = self.server.load(GltfAssetLabel::Scene(0).from_asset(format!("{}/{path}.glb", self.dir)));
         commands.spawn((WorldAssetRoot(h), tf, ChildOf(parent))).id()
@@ -247,24 +272,19 @@ impl Spawner<'_> {
         boxes(commands, e, &def.cols);
     }
 
-    fn home(&mut self, commands: &mut Commands, def: HomeDef, tf: Transform) {
+    pub fn home(&mut self, commands: &mut Commands, def: HomeDef, tf: Transform) -> Entity {
         let body = commands.spawn((Name::new(def.name.clone()), house_body(false), tf)).id();
         boxes(commands, body, &def.colliders);
         self.lights(commands, body, &def.lights);
         seats(commands, body, &def.seats);
         for d in &def.doors {
-            let door = spawn_door(commands, body, tf, v(d.hinge), v(d.leaf), v(d.size), d.angle);
-            commands.entity(door).insert(Name::new(format!("door:{}", d.label)));
-            if !d.model.is_empty() {
-                self.model(commands, door, &format!("items/{}", d.model), Transform::default());
-            }
+            let door = self.door(commands, body, tf, d);
             commands.spawn((
                 Spot::Door(door),
                 Reach(1.7),
                 Transform::from_translation(v(d.hinge) + v(d.leaf)),
                 ChildOf(body),
             ));
-            commands.entity(door).insert(DoorNode(d.node.clone(), body));
         }
         for t in &def.toggles {
             let e = commands
@@ -280,9 +300,23 @@ impl Spawner<'_> {
         for i in &def.items {
             self.item(commands, body, tf, i);
         }
+        for f in &def.fittings {
+            self.model(commands, body, f, Transform::default());
+        }
         let shell = self.model(commands, body, &format!("shells/{}", def.shell), Transform::default());
         commands.entity(shell).insert(Shell(body));
         commands.entity(body).insert(Home(def));
+        body
+    }
+
+    /// Дверь дома: петля и полотно. К ней ещё нужен [`Spot::Door`].
+    pub fn door(&mut self, commands: &mut Commands, body: Entity, tf: Transform, d: &DoorDef) -> Entity {
+        let door = spawn_door(commands, body, tf, v(d.hinge), v(d.leaf), v(d.size), d.angle);
+        commands.entity(door).insert((Name::new(format!("door:{}", d.label)), DoorNode(d.node.clone(), body)));
+        if !d.model.is_empty() {
+            self.model(commands, door, &format!("items/{}", d.model), Transform::default());
+        }
+        door
     }
 }
 
@@ -290,8 +324,9 @@ impl Spawner<'_> {
 #[derive(Component)]
 struct DoorNode(String, Entity);
 
+/// Кузов: модель и дом, чей он.
 #[derive(Component)]
-struct Shell(Entity);
+pub struct Shell(pub Entity);
 
 /// Модель появилась. У кузова находим узлы: дверь, руль, тент.
 fn on_model_ready(

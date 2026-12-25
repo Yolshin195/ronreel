@@ -1,0 +1,18 @@
+[package]
+name = "camp_lot"
+version.workspace = true
+edition.workspace = true
+description = "Стоянка домов на колёсах: кусок карты, который ставится в любую точку"
+
+[lib]
+name = "camp_lot"
+
+[[bin]]
+name = "camp_lot"
+path = "src/main.rs"
+
+[dependencies]
+home_walk = { path = "../home_walk" }
+serde = { version = "1", features = ["derive"] }
+avian3d = "0.8"
+bevy = { version = "0.20.1", default-features = false }

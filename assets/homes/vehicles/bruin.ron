@@ -1,0 +1,43 @@
+// Собрано из gen.py: езда, двери кабины, съёмное. Оси Bevy: +X вперёд, +Z правый борт, метры и кг.
+(
+    title: "Топтыгин",
+    about: "капотный 6×6",
+    lod: "bruin_lod1",
+    mass: 11000,
+    center: (-0.9, 1.5, 0),   // центр масс, оценка
+    max_steer: 26,   // градусы, проверено без задевания кузова
+    wheels: [
+        (node: "wheel_fl", at: (3.14, 0.61, -1), radius: 0.61, width: 0.4, steer: true),
+        (node: "wheel_fr", at: (3.14, 0.61, 1), radius: 0.61, width: 0.4, steer: true),
+        (node: "wheel_ml", at: (-1.415, 0.61, -1), radius: 0.61, width: 0.4, steer: false),
+        (node: "wheel_mr", at: (-1.415, 0.61, 1), radius: 0.61, width: 0.4, steer: false),
+        (node: "wheel_rl", at: (-2.815, 0.61, -1), radius: 0.61, width: 0.4, steer: false),
+        (node: "wheel_rr", at: (-2.815, 0.61, 1), radius: 0.61, width: 0.4, steer: false),
+    ],
+    shapes: [
+        ((-1.89, 2.46, 0), (5.5, 2.33, 2.5)),
+        ((3.08, 1.93, 0), (3.12, 1.82, 2)),
+    ],
+    driver_eye: (1.63, 2.52, -0.48),
+    cab: [
+        (door: (node: "door_driver", label: "дверь кабины", hinge: (2.414, 1.36, -1), leaf: (-0.381, 0.48, 0), size: (0.742, 1.556, 0.05), angle: -1.45), seat: "wheel"),
+        (door: (node: "door_passenger", label: "дверь кабины", hinge: (2.414, 1.36, 1), leaf: (-0.381, 0.48, 0), size: (0.742, 1.556, 0.05), angle: 1.45), seat: "mate"),
+    ],
+    removable: [
+        "cargo",
+        "chimney",
+        "hatch_left",
+        "ladder",
+        "light_bar",
+        "locker_left",
+        "locker_right",
+        "roof_hatch",
+        "roof_rail",
+        "solar_1",
+        "solar_2",
+        "solar_3",
+        "solar_4",
+        "spare_wheel",
+        "winch",
+    ],
+)

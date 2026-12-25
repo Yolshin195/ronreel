@@ -2243,6 +2243,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "camp_lot"
+version = "0.1.0"
+dependencies = [
+ "avian3d",
+ "bevy",
+ "home_walk",
+ "serde",
+]
+
+[[package]]
 name = "cast"
 version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

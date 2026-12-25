@@ -1,0 +1,39 @@
+// Собрано из gen.py: езда, двери кабины, съёмное. Оси Bevy: +X вперёд, +Z правый борт, метры и кг.
+(
+    title: "Сверчок",
+    about: "компактный 4×4",
+    lod: "cricket_lod1",
+    mass: 4500,
+    center: (-0.2, 1.35, 0),   // центр масс, оценка
+    max_steer: 26,   // градусы, проверено без задевания кузова
+    wheels: [
+        (node: "wheel_fl", at: (1.91, 0.53, -0.9), radius: 0.53, width: 0.34, steer: true),
+        (node: "wheel_fr", at: (1.91, 0.53, 0.9), radius: 0.53, width: 0.34, steer: true),
+        (node: "wheel_rl", at: (-1.39, 0.53, -0.9), radius: 0.53, width: 0.34, steer: false),
+        (node: "wheel_rr", at: (-1.39, 0.53, 0.9), radius: 0.53, width: 0.34, steer: false),
+    ],
+    shapes: [
+        ((-1.04, 2.23, 0), (3.94, 2.38, 2.34)),
+        ((1.97, 1.67, 0), (1.8, 1.86, 2.1)),
+    ],
+    driver_eye: (1.76, 2.32, -0.48),
+    cab: [
+        (door: (node: "door_driver", label: "дверь кабины", hinge: (2.2, 1.16, -1.05), leaf: (-0.45, 0.6, 0), size: (0.876, 1.156, 0.05), angle: -1.45), seat: "wheel"),
+        (door: (node: "door_passenger", label: "дверь кабины", hinge: (2.2, 1.16, 1.05), leaf: (-0.45, 0.6, 0), size: (0.876, 1.156, 0.05), angle: 1.45), seat: "mate"),
+    ],
+    removable: [
+        "cargo",
+        "chimney",
+        "hatch_left",
+        "ladder",
+        "light_bar",
+        "locker_left",
+        "locker_right",
+        "roof_hatch",
+        "roof_rail",
+        "solar_1",
+        "solar_2",
+        "spare_wheel",
+        "winch",
+    ],
+)

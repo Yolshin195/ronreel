@@ -23,6 +23,10 @@ pub struct HomeDef {
     pub lights: Vec<LightDef>,
     #[serde(default)]
     pub items: Vec<ItemAt>,
+    /// Модели прямо в координатах дома, без своих столкновений
+    /// (`homes/<путь>.glb`): например, пробная обстановка одним куском.
+    #[serde(default)]
+    pub fittings: Vec<String>,
     /// Коробки стен: центр и полный размер.
     #[serde(default)]
     pub colliders: Vec<(V3, V3)>,
