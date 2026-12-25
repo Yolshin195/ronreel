@@ -2851,6 +2851,7 @@ dependencies = [
  "avian3d",
  "bevy",
  "dusk_world",
+ "home_drive",
  "home_walk",
  "ron",
  "serde",

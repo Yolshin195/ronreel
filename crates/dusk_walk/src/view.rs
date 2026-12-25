@@ -12,7 +12,9 @@ use home_walk::player::{EYE, FLOAT};
 use home_walk::walk::{Eyes, Seated};
 use home_walk::{Player, PlayerInput};
 
+use crate::drive::Driving;
 use crate::{Walk, WalkReady};
+use home_drive::{cab_view, chase_view, Vehicle};
 
 #[derive(Resource, Debug)]
 pub struct View {
@@ -21,6 +23,8 @@ pub struct View {
     pub leaving: bool,
     pub third: bool,
     pub fly: bool,
+    /// Камера за машиной: где стояла в прошлом кадре.
+    pub chase: Option<Vec3>,
     /// Как далеко камера от героя.
     pub back: f32,
     /// Куда долетела свободная камера.
@@ -30,7 +34,7 @@ pub struct View {
 
 impl Default for View {
     fn default() -> Self {
-        Self { photo: 1.0, leaving: false, third: true, fly: false, back: 3.4, at: Vec3::ZERO, now: 0.0 }
+        Self { photo: 1.0, leaving: false, third: true, fly: false, chase: None, back: 3.4, at: Vec3::ZERO, now: 0.0 }
     }
 }
 
@@ -188,12 +192,42 @@ fn place_camera(
     mut body: Query<&mut Visibility, With<Body>>,
     mut cam: Query<(&mut Transform, &mut Projection), With<WalkCamera>>,
     mut view: ResMut<View>,
+    (driving, cars): (Res<Driving>, Query<(&Transform, &Vehicle), (Without<WalkCamera>, Without<Eyes>, Without<Player>)>),
 ) {
     let (Ok((mut t, mut proj)), Ok(eyes)) = (cam.single_mut(), eyes.single()) else { return };
     let dt = time.delta_secs();
     let rot = Quat::from_euler(EulerRot::YXZ, input.yaw, input.pitch, 0.0);
     let mut fov = 60f32;
-    if view.fly {
+    let car = driving.car.and_then(|c| cars.get(c).ok());
+    if car.is_none() || !view.third || view.fly {
+        view.chase = None;
+    }
+    if let Some((at, v)) = car.filter(|_| !view.fly) {
+        if let Ok(mut b) = body.single_mut() {
+            b.set_if_neq(Visibility::Hidden);
+        }
+        if view.third {
+            // сзади: камера догоняет дом мягко, чужие стены и деревья её не закрывают
+            let k = view.back / 3.4;
+            let (mut goal, look) = chase_view(v, at, driving.look.x);
+            goal = look + (goal - look) * k + Vec3::Y * driving.look.y * -6.0;
+            let eye = match view.chase {
+                Some(old) => old.lerp(goal, 1.0 - (-dt * 5.0).exp()),
+                None => goal,
+            };
+            view.chase = Some(eye);
+            let mut eye = eye;
+            let dir = eye - look;
+            if let Ok(d) = Dir3::new(dir)
+                && let Some(hit) = space.cast_shape(&Collider::sphere(0.3), look, Quat::IDENTITY, d, &ShapeCastConfig { max_distance: dir.length(), ignore_origin_penetration: true, ..default() }, &SpatialQueryFilter::from_mask([Layer::World]))
+            {
+                eye = look + dir.normalize() * hit.distance.max(2.0);
+            }
+            *t = Transform::from_translation(eye).looking_at(look, Vec3::Y);
+        } else {
+            *t = cab_view(v, at, driving.look - Vec2::Y * 0.12);
+        }
+    } else if view.fly {
         *t = Transform::from_translation(view.at).with_rotation(rot);
         if let Ok(mut v) = body.single_mut() {
             *v = Visibility::Inherited;
@@ -206,7 +240,7 @@ fn place_camera(
         let head = player.single().map(|p| p.translation + Vec3::Y * (EYE + 0.05)).unwrap_or(eyes.translation);
         let side = rot * Vec3::X * 0.38;
         if goal > 0.0 {
-            let filter = SpatialQueryFilter::from_mask([Layer::World, Layer::House, Layer::Door]);
+            let filter = SpatialQueryFilter::from_mask([Layer::World, Layer::House]);
             let dir = side + rot * Vec3::Z * goal + Vec3::Y * 0.12;
             if let Ok(d) = Dir3::new(dir) {
                 let c = ShapeCastConfig { max_distance: dir.length(), ignore_origin_penetration: true, ..default() };

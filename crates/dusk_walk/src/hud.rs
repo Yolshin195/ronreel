@@ -2,8 +2,10 @@
 //! название места, подсказка про клавиши карты.
 
 use bevy::prelude::*;
+use home_drive::Vehicle;
 use home_walk::Player;
 
+use crate::drive::Driving;
 use crate::view::View;
 use crate::{Walk, WalkReady};
 
@@ -69,6 +71,7 @@ fn show(
     player: Query<&Transform, With<Player>>,
     time: Res<Time>,
     mut every: Local<f32>,
+    (driving, cars): (Res<Driving>, Query<&Vehicle>),
     mut line: Query<&mut Text, With<Line>>,
 ) {
     *every -= time.delta_secs();
@@ -90,6 +93,15 @@ fn show(
     let q = p.translation;
     let edge = (q.x - x0).min(x1 - q.x).min(q.z - z0).min(z1 - q.z) < 6.0;
     let list: Vec<_> = w.0.starts.iter().enumerate().map(|(i, s)| format!("{} {}", i + 1, s.1.to_lowercase())).collect();
+    if let Some(v) = driving.car.and_then(|c| cars.get(c).ok()) {
+        text.0 = format!(
+            "{place}\n{:.0} кадров/с, физика {:.1} мс\n{:.0} км/ч\nW — газ, S — тормоз и назад, A D — руль, Пробел — ручник\nV — из кабины или сзади, R — вернуть на дорогу, E — встать",
+            1000.0 / s.frame.max(0.01),
+            s.physics,
+            v.speed.abs() * 3.6,
+        );
+        return;
+    }
     text.0 = format!(
         "{place}\n{:.0} кадров/с, физика {:.1} мс\nV — вид, F — облёт{}, колесо — ближе и дальше\n{}{}",
         1000.0 / s.frame.max(0.01),

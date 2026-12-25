@@ -27,6 +27,12 @@ impl Road {
 
     /// Точка и направление через `s` метров от начала (по кругу), сдвинутая
     /// вправо по ходу на `side` метров.
+    /// Ближайшее место на дороге: точка оси и куда идёт дорога.
+    pub fn near(&self, p: Vec3) -> (Vec3, Vec3) {
+        let s = (0..(self.length / 2.0) as usize).map(|i| i as f32 * 2.0).min_by(|a, b| self.at(*a, 0.0).0.distance_squared(p).total_cmp(&self.at(*b, 0.0).0.distance_squared(p)));
+        self.at(s.unwrap_or(0.0), 0.0)
+    }
+
     pub fn at(&self, s: f32, side: f32) -> (Vec3, Vec3) {
         let n = self.points.len();
         let s = s.rem_euclid(self.length);
@@ -49,7 +55,13 @@ impl Road {
 pub struct Traveller {
     pub start: f32,
     pub speed: f32,
+    /// Сколько секунд простоял, пропуская кого-то на дороге.
+    pub late: f32,
 }
+
+/// Кто стоит или едет на дороге: попутчики перед ними притормаживают.
+#[derive(Resource, Default, Debug, Clone)]
+pub struct Obstacles(pub Vec<Vec3>);
 
 pub fn spawn(commands: &mut Commands, mesh: Handle<Mesh>, mat: MeshMaterial3d<DuskMaterial>, start: f32, speed: f32) {
     let head = |x: f32, y: f32, power: f32, range: f32| {
@@ -60,7 +72,7 @@ pub fn spawn(commands: &mut Commands, mesh: Handle<Mesh>, mat: MeshMaterial3d<Du
     };
     commands.spawn((
         Name::new("попутчик"),
-        Traveller { start, speed },
+        Traveller { start, speed, late: 0.0 },
         Mesh3d(mesh),
         mat,
         Transform::default(),
@@ -69,11 +81,21 @@ pub fn spawn(commands: &mut Commands, mesh: Handle<Mesh>, mat: MeshMaterial3d<Du
     ));
 }
 
-pub fn drive(w: Res<WorldTime>, road: Option<Res<Road>>, mut q: Query<(&Traveller, &mut Transform)>) {
+pub fn drive(w: Res<WorldTime>, road: Option<Res<Road>>, busy: Res<Obstacles>, mut last: Local<f32>, mut q: Query<(&mut Traveller, &mut Transform)>) {
+    let dt = (w.t - *last).clamp(0.0, 0.2);
+    *last = w.t;
     let Some(road) = road else { return };
-    for (v, mut t) in &mut q {
-        let (p, dir) = road.at(v.start + v.speed * w.t, 1.65 * v.speed.signum());
+    for (mut v, mut t) in &mut q {
+        let (p, dir) = road.at(v.start + v.speed * (w.t - v.late), 1.55 * v.speed.signum());
         let dir = dir * v.speed.signum();
+        let ahead = |o: &Vec3| {
+            let d = *o - p;
+            let far = d.dot(dir);
+            far > 0.0 && far < 17.0 && d.cross(dir).length() < 1.9
+        };
+        if busy.0.iter().any(ahead) {
+            v.late += dt;
+        }
         t.translation = p;
         t.rotation = Quat::from_rotation_y((-dir.z).atan2(dir.x)) * Quat::from_rotation_z(dir.y.asin());
     }
