@@ -24,6 +24,7 @@ mod script;
 mod shots;
 mod sky;
 mod walk;
+mod walk_phone;
 
 use bevy::prelude::*;
 
@@ -46,19 +47,21 @@ struct Args {
     script: Option<String>,
     /// Файл, открытый в панели при старте (`--edit scripts/evening.rhai`).
     edit: Option<String>,
-    /// Чем говорит Claude (`--voice supertonic|mac|off|"команда {out}"`).
+    /// Чем говорит Claude (`--voice piper|mac|off|"команда {out}"`).
     voice: Option<String>,
-    /// Какой микрофон (часть имени, `off` или `file:голос.wav`).
+    /// Какой микрофон пишет телефон (часть имени, `off` или `file:голос.wav`).
     mic: Option<String>,
     /// Звук из динамиков, без наушников: глушить микрофон, пока говорит Claude.
     speakers: bool,
     /// Ширина ролика (1080; 720, если компьютер не успевает).
     clip_width: u32,
+    /// Готовые реплики Claude для ролика: `--lines файл.txt`.
+    lines: Option<String>,
 }
 
 fn parse_args() -> Args {
     let mut a = Args { scenario: None, play: None, walk: None, player: None, vertical: false, mcp_port: Some(8765), script: None, edit: None,
-        voice: std::env::var("SCENE_VOICE").ok(), mic: std::env::var("SCENE_MIC").ok(), speakers: false, clip_width: 1080 };
+        voice: std::env::var("SCENE_VOICE").ok(), mic: std::env::var("SCENE_MIC").ok(), speakers: false, clip_width: 1080, lines: None };
     if let Some(p) = std::env::var("SCENE_MCP_PORT").ok().and_then(|p| p.parse().ok()) {
         a.mcp_port = Some(p);
     }
@@ -85,6 +88,7 @@ fn parse_args() -> Args {
             "--mic" => a.mic = it.next(),
             "--speakers" => a.speakers = true,
             "--clip" => a.clip_width = it.next().and_then(|p| p.parse().ok()).unwrap_or(1080),
+            "--lines" => a.lines = it.next(),
             _ => a.scenario = Some(x),
         }
     }
@@ -93,15 +97,13 @@ fn parse_args() -> Args {
 
 fn main() {
     let assets = assets_dir();
-    let mut args = parse_args();
-    // Просто `cargo run` — прогулка по долине. Файл сценария, --play и съёмка
-    // (`SCENE_VIDEO` и другие) открывают ролики, как раньше.
-    if args.scenario.is_none() && args.play.is_none() && args.edit.is_none() && !std::env::vars().any(|(k, _)| k.starts_with("SCENE_")) {
-        args.walk.get_or_insert(None);
-    }
+    let args = parse_args();
     if let Some(start) = args.walk {
         match scene_core::SceneDef::load(&scene_core::set::scene_path(std::path::Path::new(&assets), "dusk")) {
-            Ok(def) => return walk::run(assets, def, start),
+            Ok(def) => {
+                let phone = walk_phone::options(&assets, args.voice, args.mic, args.speakers, args.clip_width, args.lines);
+                return walk::run(assets, def, start, phone);
+            }
             Err(e) => {
                 eprintln!("ошибка сцены: {e}");
                 std::process::exit(1);

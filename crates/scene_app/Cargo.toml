@@ -11,6 +11,8 @@ dusk_walk = { path = "../dusk_walk" }
 camp_lot = { path = "../camp_lot" }
 companion = { path = "../companion" }
 home_walk = { path = "../home_walk" }
+phone = { path = "../phone" }
+avian3d = "0.8"
 # Кадры (та же версия image, что внутри Bevy) и кодирование GIF.
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
 gif = "0.14"

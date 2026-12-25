@@ -1,9 +1,9 @@
 //! Проверка без человека: `WALK_TOUR="x,z;x,z;…"` — герой сам идёт по точкам
 //! и пишет в журнал, дошёл ли, `@место` — прыжок, `!имя` — кадр в `WALK_OUT`,
+//! `#r` — нажать клавишу, `+5` — подождать столько секунд,
 //! `%x,z` — доехать за рулём, `out` — встать,
-//! `&x,z` — идти к точке в координатах дома, `v` — сменить вид,
-//! `+имя` — кадр на ходу, `e` — действие (сесть, открыть), `^поворот,наклон` —
-//! взгляд, `*x,y,z,поворот,наклон` — смотреть со стороны (`*` — вернуться).
+//! `&x,z` — идти к точке в координатах дома, `e` — нажать E, `v` — сменить вид,
+//! `=имя` — кадр на ходу, `*x,y,z,поворот,наклон` — смотреть со стороны (`*` — вернуться).
 
 use avian3d::prelude::{Collisions, RigidBodyDisabled, SpatialQuery, SpatialQueryFilter};
 use home_walk::physics::Layer;
@@ -31,14 +31,18 @@ pub enum Leg {
     Out,
     /// Идти к точке в координатах первого дома: наружу через дверь, где бы он ни стоял.
     Near(Vec2),
-    /// Сменить вид, как клавишей V.
+    /// Нажать E и переключить вид, как клавишами.
+    Press,
     View,
+    /// Кадр на ходу.
     Stride(String),
-    Act,
     /// Камера со стороны: где, поворот и наклон. `None` — обратно к герою.
     Watch(Option<[f32; 5]>),
     /// Посмотреть: поворот и наклон, градусы.
     Look(f32, f32),
+    /// Нажать клавишу-букву.
+    Key(char),
+    Wait(f32),
 }
 
 pub fn parse(s: &str) -> Vec<Leg> {
@@ -50,6 +54,15 @@ pub fn parse(s: &str) -> Vec<Leg> {
             }
             if let Some(k) = p.strip_prefix('!') {
                 return Some(Leg::Shot(k.into()));
+            }
+            if let Some(k) = p.strip_prefix('#') {
+                return k.chars().next().map(Leg::Key);
+            }
+            if let Some(k) = p.strip_prefix('+') {
+                return k.parse().ok().map(Leg::Wait);
+            }
+            if p == "e" {
+                return Some(Leg::Press);
             }
             if p == "v" {
                 return Some(Leg::View);
@@ -65,11 +78,8 @@ pub fn parse(s: &str) -> Vec<Leg> {
                 let (a, b) = k.split_once(',')?;
                 return Some(Leg::Near(Vec2::new(a.trim().parse().ok()?, b.trim().parse().ok()?)));
             }
-            if let Some(k) = p.strip_prefix('+') {
+            if let Some(k) = p.strip_prefix('=') {
                 return Some(Leg::Stride(k.into()));
-            }
-            if p == "e" {
-                return Some(Leg::Act);
             }
             if let Some(k) = p.strip_prefix('*') {
                 let v: Vec<f32> = k.split(',').filter_map(|x| x.trim().parse().ok()).collect();
@@ -119,8 +129,33 @@ impl Plugin for TourPlugin {
             top: 0.0,
             trace: std::env::var("WALK_TRACE").is_ok(),
         })
+        .init_resource::<Finger>()
+        .add_systems(PreUpdate, press.after(bevy::input::InputSystems))
         .add_systems(PostUpdate, tour);
     }
+}
+
+/// Клавиша, которую тур нажмёт в начале следующего кадра.
+#[derive(Resource, Default)]
+struct Finger(Option<KeyCode>);
+
+fn press(mut f: ResMut<Finger>, mut keys: ResMut<ButtonInput<KeyCode>>, mut down: Local<Option<KeyCode>>) {
+    if let Some(k) = down.take() {
+        keys.release(k);
+    }
+    if let Some(k) = f.0.take() {
+        keys.press(k);
+        *down = Some(k);
+    }
+}
+
+fn key(c: char) -> Option<KeyCode> {
+    use KeyCode::*;
+    let all = [
+        KeyA, KeyB, KeyC, KeyD, KeyE, KeyF, KeyG, KeyH, KeyI, KeyJ, KeyK, KeyL, KeyM, KeyN, KeyO, KeyP, KeyQ, KeyR, KeyS, KeyT, KeyU,
+        KeyV, KeyW, KeyX, KeyY, KeyZ,
+    ];
+    all.get((c.to_ascii_lowercase() as usize).checked_sub('a' as usize)?).copied()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -138,7 +173,7 @@ fn tour(
     mut go: MessageWriter<GoTo>,
     mut exit: MessageWriter<AppExit>,
     mut cam: Query<&mut Camera, With<crate::view::WalkCamera>>,
-    (hits, who, names): (Collisions, Query<Entity, With<Player>>, Query<(Option<&Name>, Option<&ChildOf>, &GlobalTransform)>),
+    (hits, mut finger, who, names): (Collisions, ResMut<Finger>, Query<Entity, With<Player>>, Query<(Option<&Name>, Option<&ChildOf>, &GlobalTransform)>),
     (cars_at, space): (Query<&GlobalTransform>, SpatialQuery),
     (mut acts, homes, mut seated, cars, vans): (MessageWriter<Act>, Query<(Entity, &Home)>, ResMut<Seated>, Query<(&Transform, &Vehicle), Without<Player>>, Query<&Transform, (With<Traveller>, Without<Player>)>),
 ) {
@@ -184,6 +219,14 @@ fn tour(
             t.wait += 1;
             t.wait > 20
         }
+        Leg::Key(c) => {
+            finger.0 = key(*c);
+            true
+        }
+        Leg::Wait(s) => {
+            t.time += time.delta_secs();
+            t.time > *s
+        }
         Leg::Stride(name) => {
             cam.is_active = true;
             input.walk = Vec2::Y;
@@ -192,13 +235,6 @@ fn tour(
                 commands.spawn(Screenshot::primary_window()).observe(save_to_disk(format!("{}/{name}.png", t.out)));
             }
             t.wait > 18
-        }
-        Leg::Act => {
-            if t.wait == 0 {
-                acts.write(Act);
-            }
-            t.wait += 1;
-            t.wait > 20
         }
         Leg::Watch(v) => {
             view.fly = v.is_some();
@@ -222,6 +258,14 @@ fn tour(
             t.wait > 16
         }
         Leg::Near(_) => true,
+        Leg::Press => {
+            if t.wait == 0 {
+                acts.write(Act);
+            }
+            t.wait += 1;
+            t.time += time.delta_secs();
+            t.time > 1.5
+        }
         Leg::View => {
             view.third = !view.third;
             true
@@ -363,8 +407,8 @@ mod tests {
 
     #[test]
     fn tour_is_read_in_order() {
-        assert_eq!(parse("e;*1,2,3,4,5;*"), vec![Leg::Act, Leg::Watch(Some([1.0, 2.0, 3.0, 4.0, 5.0])), Leg::Watch(None)]);
-        let t = parse("@town; 1,-2 ;^90,-5;!вид");
-        assert_eq!(t, vec![Leg::Jump("town".into()), Leg::To(Vec2::new(1.0, -2.0)), Leg::Look(90.0, -5.0), Leg::Shot("вид".into())]);
+        let t = parse("@town; 1,-2 ;^90,-5;!вид;#r;+2.5");
+        assert_eq!(t, vec![Leg::Jump("town".into()), Leg::To(Vec2::new(1.0, -2.0)), Leg::Look(90.0, -5.0), Leg::Shot("вид".into()), Leg::Key('r'), Leg::Wait(2.5)]);
+        assert_eq!(parse("e;*1,2,3,4,5;*"), vec![Leg::Press, Leg::Watch(Some([1.0, 2.0, 3.0, 4.0, 5.0])), Leg::Watch(None)]);
     }
 }

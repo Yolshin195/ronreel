@@ -4942,6 +4942,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "phone"
+version = "0.1.0"
+dependencies = [
+ "avian3d",
+ "base64 0.22.1",
+ "bevy",
+ "cpal 0.18.2",
+ "home_walk",
+ "hound",
+ "image",
+ "serde_json",
+]
+
+[[package]]
 name = "pin-project"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5490,6 +5504,7 @@ dependencies = [
 name = "scene_app"
 version = "0.1.0"
 dependencies = [
+ "avian3d",
  "base64 0.22.1",
  "bevy",
  "bevy_egui",
@@ -5503,6 +5518,7 @@ dependencies = [
  "home_walk",
  "hound",
  "image",
+ "phone",
  "rhai",
  "scene_core",
  "serde_json",

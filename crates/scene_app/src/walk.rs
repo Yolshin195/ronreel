@@ -19,7 +19,7 @@ const CAMP: Vec3 = Vec3::new(25.0, -43.66, -196.0);
 const FONT: &str = "fonts/DejaVuSans.ttf";
 
 /// Окно прогулки. Размер — `WALK_SIZE=1280x720`.
-pub fn run(assets: String, def: SceneDef, start: Option<String>) {
+pub fn run(assets: String, def: SceneDef, start: Option<String>, phone: phone::Options) {
     let size = std::env::var("WALK_SIZE").ok().and_then(|s| {
         let (w, h) = s.split_once('x')?;
         Some((w.parse().ok()?, h.parse().ok()?))
@@ -54,6 +54,7 @@ pub fn run(assets: String, def: SceneDef, start: Option<String>) {
         // стоянка у западного края карты: въездом к дороге
         camp_lot::CampLotPlugin { at: Transform::from_translation(CAMP).with_rotation(Quat::from_rotation_y(std::f32::consts::PI)) },
     ))
+    .add_plugins(crate::walk_phone::WalkPhonePlugin(phone))
     .add_systems(Startup, light_and_camera);
     if !test {
         app.add_plugins(hud::HudPlugin { font: FONT.into() });
@@ -64,7 +65,7 @@ pub fn run(assets: String, def: SceneDef, start: Option<String>) {
 }
 
 #[derive(Resource)]
-struct Def(SceneDef);
+pub struct Def(pub SceneDef);
 
 fn light_and_camera(mut commands: Commands, def: Res<Def>) {
     for l in &def.0.lights {
