@@ -151,9 +151,9 @@ pub fn spawn(commands: &mut Commands, face: Handle<Font>, image: Handle<Image>, 
             Node {
                 position_type: PositionType::Absolute,
                 width: Val::Percent(100.0),
-                // Нижние 35% кадра и края Reels, TikTok и Shorts закрывают
-                // подписью и кнопками, поэтому субтитр выше и уже.
-                bottom: Val::Percent(37.0),
+                // Под грудью сидящих, на уровне колен. Ниже 75% и по краям
+                // Reels, TikTok и Shorts кладут подпись и кнопки.
+                top: Val::Percent(64.0),
                 justify_content: JustifyContent::Center,
                 ..default()
             },
