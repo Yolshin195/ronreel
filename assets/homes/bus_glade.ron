@@ -23,10 +23,10 @@
     lights: [
         (at: (-2.45, 1.95, 2.0), color: (1, 0.66, 0.32), power: 22000, range: 7, shadow: false),
         (at: (-2.17, 1.1, 2.03), color: (1, 0.66, 0.32), power: 4000, range: 3, shadow: false),
-        (at: (-3.2, 2.5, 0.15), color: (1, 0.66, 0.32), power: 70000, range: 3.6, shadow: false),
-        (at: (-1.25, 2.5, 0.15), color: (1, 0.66, 0.32), power: 80000, range: 3.6, shadow: false),
-        (at: (0.65, 2.5, 0.15), color: (1, 0.66, 0.32), power: 80000, range: 3.6, shadow: false),
-        (at: (1.95, 2.35, 0.2), color: (1, 0.66, 0.32), power: 60000, range: 3, shadow: false),
+        (at: (-3.2, 2.25, 0.15), color: (1, 0.66, 0.32), power: 24000, range: 4, shadow: false),
+        (at: (-1.25, 2.25, 0.15), color: (1, 0.66, 0.32), power: 28000, range: 4, shadow: false),
+        (at: (0.65, 2.25, 0.15), color: (1, 0.66, 0.32), power: 28000, range: 4, shadow: false),
+        (at: (1.95, 2.2, 0.2), color: (1, 0.66, 0.32), power: 22000, range: 3.4, shadow: false),
     ],
     items: [
         (model: "desk_dev", at: (0.72, 0.97, -0.83), yaw: 0),

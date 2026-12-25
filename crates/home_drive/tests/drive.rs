@@ -24,7 +24,7 @@ fn ground(a: &mut App, slope: f32) {
     let r = Quat::from_rotation_z(slope.to_radians());
     a.world_mut().spawn((
         RigidBody::Static,
-        Collider::cuboid(600.0, 1.0, 600.0),
+        Collider::cuboid(4000.0, 1.0, 4000.0),
         CollisionLayers::from_bits(WORLD, u32::MAX),
         Transform::from_translation(r * Vec3::NEG_Y * 0.5).with_rotation(r),
     ));

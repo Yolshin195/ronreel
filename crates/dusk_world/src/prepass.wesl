@@ -3,8 +3,11 @@ import bevy_pbr::{
     prepass::io::{Vertex, VertexOutput, decompress_vertex},
     render::{mesh_functions, view_transformations::position_world_to_clip},
 };
+import bevy_render::globals::Globals;
 import dusk_world::common::{Dusk, kind_of, sway};
 
+// место времени в проходах глубины и теней
+@group(0) @binding(1) var<uniform> globals: Globals;
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> dusk: Dusk;
 
 @vertex
@@ -14,7 +17,7 @@ fn vertex(v0: Vertex) -> VertexOutput {
     let m = mesh_functions::get_world_from_local(v0.instance_index);
     var p = mesh_functions::mesh_position_local_to_world(m, vec4(v.position, 1.0));
 @if(VERTEX_COLORS)
-    p = vec4(p.xyz + sway(p.xyz, kind_of(v.color.a), dusk.a.w), 1.0);
+    p = vec4(p.xyz + sway(p.xyz, kind_of(v.color.a), globals.time), 1.0);
     out.world_position = p;
     out.position = position_world_to_clip(p.xyz);
 @if(UNCLIPPED_DEPTH_ORTHO_EMULATION) {

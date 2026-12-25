@@ -91,19 +91,22 @@ def walk_ron():
 def map_ron():
     """что стоит на карте из набора домов: assets/homes/map.ron"""
     P=lambda x,y,z:f'({r3(x)}, {r3(z)}, {r3(-y)})'; g=random.Random(31); x,y=STATION['c']; z=STATION['z']; hx,hy,hr=HOUSE; it=[]
-    for i in range(14): it.append((('crate','barrel')[i%5==4 or i%3==1],x+9+g.uniform(-2.6,2.6),y-9+g.uniform(-2,2),z+.5+.5*(i%3)))
-    fx,fy=FIRE; it+=[('ball_play',fx-2.6,fy+.9,g1(fx-2.6,fy+.9)+.3),('crate',-6.6,-1.2,g1(-6.6,-1.2)+.4)]
+    for r,row in enumerate(('ccbcb','cbcc','bb')):          # штабель у стены: стоит и без физики
+        for i,k in enumerate(row):
+            X,Y=x+8+.62*i+.1*r,y-10+.62*r; it.append(('crate' if k=='c' else 'barrel',X,Y,z+.02+(.21 if k=='c' else .30)))
+            if k=='c' and (i+r)%2==0: it.append(('crate',X+.03,Y,z+.65))
+    fx,fy=FIRE; it+=[('ball_play',fx-2.6,fy+.9,g1(fx-2.6,fy+.9)+.15),('crate',-6.6,-1.2,g1(-6.6,-1.2)+.23)]
     lx,ly=fx-1.48,fy-.85
     seat=lambda k,l,x,y,ex,ey,ez,yaw,ox,oy:f'        (key: "{k}", label: "{l}", kind: Sit, at: {P(x,y,g1(x,y))}, eye: {P(ex,ey,ez)}, yaw: {yaw}, pitch: -8, exit: {P(ox,oy,g1(ox,oy))}, reach: 1.4),\n'
     return ('// Собрано tools/world/build.py: дома, вещи и места на большой карте.\n(\n    spawn: '+P(*camp.HERO[:2],camp.hero_z())+f',\n    spawn_yaw: {camp.HERO[2]},\n    homes: [\n        (home: "bus_glade", at: {P(hx,hy,0)}, yaw: {hr}),\n    ],\n    items: [\n'
-        +''.join(f'        (model: "{n}", at: {P(x,y,z)}, yaw: {g.randrange(360)}),\n' for n,x,y,z in it)+'    ],\n    seats: [\n'+seat('log','Сесть у костра',lx,ly,lx,ly,g1(lx,ly)+1.22,-35,lx-.5,ly-.6)+'    ],\n    colliders: [],\n    lights: [],\n)\n')
+        +''.join(f'        (model: "{n}", at: {P(x,y,z)}, yaw: {g.randrange(-5,6)}),\n' for n,x,y,z in it)+'    ],\n    seats: [\n'+seat('log','Сесть у костра',lx,ly,lx,ly,g1(lx,ly)+1.22,-35,lx-.5,ly-.6)+'    ],\n    colliders: [],\n    lights: [],\n)\n')
 def bus_glade():
     """автобус на поляне: тот же bus.ron, но стол и кресла заставки вместо вещей снаружи и свет заставки"""
     s=open(HOMES+'/bus.ron').read(); a=s.index('    items: ['); b=s.index('    ],',a)
     keep=[l for l in s[a:b].split('\n')[1:] if l.strip() and float(re.search(r'at: \([^,]+, ([^,]+),',l)[1])>.6]; s=s[:a]+'    items: [\n'+'\n'.join(keep)+'\n'+s[b:]
     seat=lambda k,x,y,yaw,ox:f'        (key: "{k}", label: "Сесть под тентом", kind: Sit, at: ({x}, 0, {-y}), eye: ({x}, 1.12, {-y}), yaw: {yaw}, pitch: -5, exit: ({ox}, 0, {round(-y+.9,2)}), reach: 1.4),'
     s=re.sub(r'.*key: "awning",.*',seat('awning',-3.3,-2.1,-75,-3.3),s); s=re.sub(r'.*key: "awning2",.*',seat('awning2',-1.57,-2.2,68,-1.3),s)
-    a=s.index('    lights: ['); b=s.index('    ],',a); s=s[:a]+'    lights: [\n'+''.join(f'        (at: ({x}, {z}, {-y}), color: (1, 0.66, 0.32), power: {e}000, range: {rg}, shadow: false),\n' for x,y,z,e,rg in((-2.45,-2.0,1.95,22,7),(-2.17,-2.03,1.1,4,3),(-3.2,-.15,2.5,70,3.6),(-1.25,-.15,2.5,80,3.6),(.65,-.15,2.5,80,3.6),(1.95,-.2,2.35,60,3)))+s[b:]
+    a=s.index('    lights: ['); b=s.index('    ],',a); s=s[:a]+'    lights: [\n'+''.join(f'        (at: ({x}, {z}, {-y}), color: (1, 0.66, 0.32), power: {e}000, range: {rg}, shadow: false),\n' for x,y,z,e,rg in((-2.45,-2.0,1.95,22,7),(-2.17,-2.03,1.1,4,3),(-3.2,-.15,2.25,24,4),(-1.25,-.15,2.25,28,4),(.65,-.15,2.25,28,4),(1.95,-.2,2.2,22,3.4)))+s[b:]
     return '// Собрано tools/world/build.py из bus.ron. Править там.\n'+s.replace('name: "bus"','name: "bus_glade"')
 if __name__=='__main__':
     t=time.time(); what=(sys.argv[1] if len(sys.argv)>1 else 'pieces,far,chunks,world').split(','); os.makedirs(OUT+'/chunks',exist_ok=True); say=lambda *a:print('%5.1f с'%(time.time()-t),*a,flush=True)

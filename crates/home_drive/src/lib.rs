@@ -252,7 +252,8 @@ fn drive(time: Res<Time>, gravity: Res<Gravity>, rays: SpatialQuery, mut q: Quer
             let roll = other.map(|o| v.wheels[i].compression - v.wheels[o].compression).unwrap_or(0.0) * k * s.suspension.anti_roll;
             let load = (k * v.wheels[i].compression - c * vel.dot(up) + roll).clamp(0.0, share * 45.0);
             v.wheels[i].load = load;
-            f.apply_force_at_point(up * load, at);
+            // вдоль нормали земли, а не кузова: иначе клюнувший носом дом сам разгоняется
+            f.apply_force_at_point(normal * load, at);
 
             // оси колеса на земле
             let yaw = if w.steer { v.angle } else { 0.0 };
@@ -262,13 +263,23 @@ fn drive(time: Res<Time>, gravity: Res<Gravity>, rays: SpatialQuery, mut q: Quer
             let carried = load / g.length().max(0.1);
             // сила, которая остановила бы скольжение за шаг (с запасом), плюс скатывающая
             let hold = |axis: Vec3| -(vel.dot(axis) / dt * 0.32 + g.dot(axis)) * carried;
+            // на одном ручнике задние колёса держат и ту долю веса, что стоит на передних
+            let parked = input.handbrake && speed.abs() < 0.3;
+            let alone = if input.handbrake && w.hand && v.braking < 0.02 && !parked { n / hands } else { 1.0 };
             let grip = s.tyres.grip * load;
             let mut lat = hold(side);
             let brake = v.braking * s.brakes.force / n
-                + if input.handbrake && w.hand { s.brakes.hand_force / hands } else { 0.0 }
+                + if parked {
+                    // стоящий дом держат все колёса, иначе он за минуты сползает с горки
+                    s.brakes.hand_force / n
+                } else if input.handbrake && w.hand {
+                    s.brakes.hand_force / hands
+                } else {
+                    0.0
+                }
                 + if v.throttle.abs() < 0.02 { s.brakes.coast / n } else { 0.0 };
             let mut lon = if w.drive { push / drivers } else { 0.0 };
-            lon += hold(ahead).clamp(-brake, brake);
+            lon += (hold(ahead) * alone).clamp(-brake, brake);
             // круг сцепления: на всё сразу шины не хватает
             let total = lon.hypot(lat);
             if total > grip {

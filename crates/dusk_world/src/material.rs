@@ -26,7 +26,7 @@ pub struct DuskUniform {
 }
 
 impl DuskUniform {
-    pub fn new(s: &Style, time: f32) -> Self {
+    pub fn new(s: &Style) -> Self {
         let mut sky = [Vec4::ZERO; 8];
         let last = s.sky.last().map(|(p, c)| c.linear().extend(*p)).unwrap_or(Vec4::ONE);
         for (i, v) in sky.iter_mut().enumerate() {
@@ -41,7 +41,7 @@ impl DuskUniform {
             haze0: s.haze.0.linear().extend(0.0),
             haze1: s.haze.1.linear().extend(0.0),
             haze2: s.haze.2.linear().extend(0.0),
-            a: Vec4::new(s.haze_distance, s.haze_mist, s.haze_bottom, time),
+            a: Vec4::new(s.haze_distance, s.haze_mist, s.haze_bottom, 0.0),
             b: Vec4::new(s.glow, s.fire, s.sun_glow, s.stars),
         }
     }

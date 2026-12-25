@@ -15,12 +15,14 @@ pub mod material;
 pub mod road;
 
 use bevy::asset::{embedded_asset, load_embedded_asset, RenderAssetUsages};
-use bevy::camera::visibility::{NoFrustumCulling, VisibilityRange};
+use bevy::camera::primitives::Aabb;
+use bevy::camera::visibility::{NoAutoAabb, NoFrustumCulling, VisibilityRange};
 use bevy::gltf::{Gltf, GltfMaterialName, GltfMesh};
 use bevy::light::{CascadeShadowConfigBuilder, EnvironmentMapLight, NotShadowCaster, NotShadowReceiver};
 use bevy::mesh::{MeshTag, VertexAttributeValues};
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat, TextureViewDescriptor, TextureViewDimension};
+use bevy::render::{Extract, ExtractSchedule, Render, RenderApp, RenderSystems};
 use std::collections::HashMap;
 
 pub use def::{ChunkDef, Place, Style, WorldDef};
@@ -104,6 +106,7 @@ impl Plugin for DuskWorldPlugin {
             MaterialPlugin::<DuskMaterial>::default(),
             MaterialPlugin::<SkyMaterial>::default(),
             MaterialPlugin::<ParticleMaterial>::default(),
+            ShaderTimePlugin,
         ))
         .init_asset::<WorldDef>()
         .init_asset::<ChunkDef>()
@@ -122,8 +125,8 @@ impl Plugin for DuskWorldPlugin {
                 root: root.clone(),
             });
         })
-        .add_systems(Update, (request_chunks, build, adopt_models, prepare_camera, prepare_sun).chain())
-        .add_systems(Update, (advance, animate, flicker, spin, road::drive).chain())
+        .add_systems(Update, (request_chunks, build, adopt_models, freeze_bounds, prepare_camera, prepare_sun).chain())
+        .add_systems(Update, (advance, flicker, spin, road::drive).chain())
         .add_systems(PostUpdate, sky_follows_camera.before(TransformSystems::Propagate));
     }
 }
@@ -186,7 +189,6 @@ fn build(
     mut skies: ResMut<Assets<SkyMaterial>>,
     mut parts: ResMut<Assets<ParticleMaterial>>,
     mut ready: ResMut<WorldReady>,
-    time: Res<WorldTime>,
 ) {
     let Some(mut l) = loading else { return };
     if l.settle > 0 {
@@ -207,7 +209,7 @@ fn build(
         return;
     }
     let Some(world) = worlds.get(&l.world) else { return };
-    let u = DuskUniform::new(&world.style, time.t);
+    let u = DuskUniform::new(&world.style);
     let mut assets = DuskAssets {
         material: materials.add(dusk_material(u)),
         sky: skies.add(SkyMaterial { dusk: u }),
@@ -381,6 +383,14 @@ fn adopt_models(
     }
 }
 
+/// Сетки мира не меняются, а Bevy каждый кадр перепроверяет границы у всех
+/// десятков тысяч предметов. Посчитал один раз — больше не проверяй.
+fn freeze_bounds(mut commands: Commands, new: Query<Entity, (With<Mesh3d>, With<Aabb>, Without<NoAutoAabb>)>) {
+    for e in &new {
+        commands.entity(e).insert(NoAutoAabb);
+    }
+}
+
 /// Вид поверхности в альфу цвета вершин (см. `dusk.wesl`).
 fn with_kind(mut mesh: Mesh, kind: f32) -> Mesh {
     let a = 1.0 - kind / 16.0;
@@ -535,25 +545,28 @@ fn spin(w: Res<WorldTime>, mut q: Query<(&Spin, &mut Transform)>) {
     }
 }
 
-/// Время — в шейдеры.
-fn animate(
-    w: Res<WorldTime>,
-    assets: Option<Res<DuskAssets>>,
-    mut materials: ResMut<Assets<DuskMaterial>>,
-    mut skies: ResMut<Assets<SkyMaterial>>,
-    mut parts: ResMut<Assets<ParticleMaterial>>,
-) {
-    let Some(a) = assets else { return };
-    if let Some(mut m) = materials.get_mut(&a.material) {
-        m.extension.dusk.a.w = w.t;
-    }
-    if let Some(mut m) = skies.get_mut(&a.sky) {
-        m.dusk.a.w = w.t;
-    }
-    for p in &a.particles {
-        if let Some(mut m) = parts.get_mut(p) {
-            m.dusk.a.w = w.t;
-        }
+/// Время мира для шейдеров. Едет через общее `globals.time`, а не через
+/// материал: тронутый материал Bevy каждый кадр перепроверял бы у всех предметов.
+#[derive(Resource, Clone, Copy, Default)]
+struct ShaderTime(f32);
+
+struct ShaderTimePlugin;
+
+impl Plugin for ShaderTimePlugin {
+    fn build(&self, app: &mut App) {
+        let Some(render) = app.get_sub_app_mut(RenderApp) else { return };
+        render
+            .init_resource::<ShaderTime>()
+            .add_systems(ExtractSchedule, |mut t: ResMut<ShaderTime>, w: Extract<Res<WorldTime>>| t.0 = w.t)
+            .add_systems(
+                Render,
+                (|t: Res<ShaderTime>, mut time: ResMut<Time>| {
+                    let mut own = Time::default();
+                    own.advance_to(std::time::Duration::from_secs_f32(t.0.max(0.0)));
+                    *time = own;
+                })
+                .in_set(RenderSystems::PrepareAssets),
+            );
     }
 }
 

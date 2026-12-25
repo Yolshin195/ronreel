@@ -3,7 +3,7 @@
 import bevy_pbr::render::{
     forward_io::{Vertex, VertexOutput, FragmentOutput, decompress_vertex},
     mesh_functions,
-    mesh_view_bindings::view,
+    mesh_view_bindings::{view, globals},
     pbr_fragment::pbr_input_from_standard_material,
     pbr_functions::{apply_pbr_lighting, main_pass_post_lighting_processing},
     view_transformations::position_world_to_clip,
@@ -20,7 +20,7 @@ fn vertex(v0: Vertex) -> VertexOutput {
     let v = decompress_vertex(v0, v0.instance_index);
     let m = mesh_functions::get_world_from_local(v0.instance_index);
     var p = mesh_functions::mesh_position_local_to_world(m, vec4(v.position, 1.0));
-    p = vec4(p.xyz + sway(p.xyz, kind_of(v.color.a), dusk.a.w), 1.0);
+    p = vec4(p.xyz + sway(p.xyz, kind_of(v.color.a), globals.time), 1.0);
     out.world_position = p;
     out.position = position_world_to_clip(p.xyz);
     out.world_normal = mesh_functions::mesh_normal_local_to_world(v.normal, v0.instance_index);
@@ -50,7 +50,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let kind = kind_of(in.color.a);
     let p = in.world_position.xyz;
     let eye = view.world_position.xyz;
-    let t = dusk.a.w;
+    let t = globals.time;
     var out: FragmentOutput;
     var c: vec3<f32>;
     var k = 1.0;

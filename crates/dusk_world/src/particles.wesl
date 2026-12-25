@@ -1,6 +1,6 @@
 // Дым, искры, светлячки: каждая частица сама считает, где она сейчас.
 // Масштаб сущности: x — ширина столба, y — высота. uv — фаза и случайность.
-import bevy_pbr::render::{mesh_functions, mesh_view_bindings::view, view_transformations::position_world_to_clip};
+import bevy_pbr::render::{mesh_functions, mesh_view_bindings::{view, globals}, view_transformations::position_world_to_clip};
 import dusk_world::common::{Dusk, haze};
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> dusk: Dusk;
@@ -26,7 +26,7 @@ fn vertex(v: In) -> Out {
     let base = m[3].xyz;
     let wide = length(m[0].xyz);
     let tall = length(m[1].xyz);
-    let t = dusk.a.w;
+    let t = globals.time;
     let s = v.uv.y;
     var o: Out;
     var at: vec3<f32>;
