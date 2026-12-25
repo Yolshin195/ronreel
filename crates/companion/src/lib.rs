@@ -15,8 +15,8 @@ use home_walk::{spawn_walker, Player};
 pub struct Companion;
 
 const MODEL: &str = "people/claude.glb";
-/// Где встаёт: на поляне, в паре шагов от человека.
-const START: (Vec3, f32) = (Vec3::new(0.95, 0.05, 1.05), -45.0);
+/// Где встаёт: на поляне у костра, в стороне от колеи: по ней выезжает автобус.
+const START: (Vec3, f32) = (Vec3::new(-3.4, 0.1, 1.9), -110.0);
 
 pub struct CompanionPlugin;
 

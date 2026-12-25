@@ -10,7 +10,7 @@ use home_walk::data::SeatKind;
 use home_walk::home::Spot;
 use home_walk::walk::Seated;
 use home_walk::{Player, Walker};
-use phone::{ClipCamera, Keys, OnCamera, PhonePlugin, PhoneSet, WorldReady};
+use phone::{ClipCamera, Keys, OnCamera, PhonePlugin, PhoneSet, Quiet, WorldReady};
 use std::path::PathBuf;
 
 use crate::walk::Def;
@@ -64,8 +64,10 @@ fn tell(
     view: Res<View>,
     mut world: ResMut<WorldReady>,
     mut keys: ResMut<Keys>,
+    mut quiet: ResMut<Quiet>,
 ) {
     world.0 = ready.0;
+    quiet.0 = view.quiet || view.photo == 1.0;
     let drives = seated.0.as_ref().is_some_and(|s| s.0.kind == SeatKind::Drive);
     keys.set_if_neq(if drives || view.fly { Keys::Few } else { Keys::All });
 }

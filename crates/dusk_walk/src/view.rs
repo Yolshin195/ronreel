@@ -24,6 +24,8 @@ pub struct View {
     pub leaving: bool,
     pub third: bool,
     pub fly: bool,
+    /// Без надписей на экране.
+    pub quiet: bool,
     /// Камера за машиной: где стояла в прошлом кадре.
     pub chase: Option<Vec3>,
     /// Как далеко камера от героя.
@@ -37,7 +39,7 @@ pub struct View {
 
 impl Default for View {
     fn default() -> Self {
-        Self { photo: 1.0, leaving: false, third: true, fly: false, chase: None, back: 3.4, at: Vec3::ZERO, gaze: None, now: 0.0 }
+        Self { photo: 1.0, leaving: false, third: true, fly: false, quiet: false, chase: None, back: 3.4, at: Vec3::ZERO, gaze: None, now: 0.0 }
     }
 }
 
@@ -76,8 +78,14 @@ fn keys(
     if !ready.0 {
         return;
     }
-    if input.walk != Vec2::ZERO || input.jump || mouse.just_pressed(MouseButton::Left) || keys.get_just_pressed().next().is_some() {
+    if input.walk != Vec2::ZERO || input.jump || mouse.just_pressed(MouseButton::Left) || keys.any_just_pressed([KeyCode::KeyE, KeyCode::KeyV, KeyCode::KeyF]) {
         view.leaving = true;
+    }
+    if keys.just_pressed(KeyCode::KeyH) {
+        view.quiet = !view.quiet;
+    }
+    if keys.just_pressed(KeyCode::Digit0) {
+        (view.photo, view.leaving, view.fly) = (1.0, false, false);
     }
     if keys.just_pressed(KeyCode::KeyV) {
         view.third = !view.third;
@@ -90,6 +98,7 @@ fn keys(
     for (i, k) in [Digit1, Digit2, Digit3, Digit4, Digit5, Digit6].into_iter().enumerate() {
         if keys.just_pressed(k) && walk.as_ref().is_some_and(|w| i < w.0.starts.len()) {
             view.fly = false;
+            view.leaving = true;
             go.write(crate::GoTo(i));
         }
     }
@@ -101,7 +110,7 @@ fn fly(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, mut view: ResMut<View>,
         return;
     }
     let rot = Quat::from_euler(EulerRot::YXZ, input.yaw, input.pitch, 0.0);
-    let up = keys.pressed(KeyCode::Space) as i32 - keys.pressed(KeyCode::KeyC) as i32;
+    let up = keys.pressed(KeyCode::Space) as i32 - keys.pressed(KeyCode::KeyQ) as i32;
     let speed = if input.run { 60.0 } else { 14.0 };
     let d = rot * Vec3::new(input.walk.x, 0.0, -input.walk.y) + Vec3::Y * up as f32;
     if view.gaze.is_some() {
@@ -155,7 +164,7 @@ fn place_camera(
         view.chase = None;
     }
     if let Some((at, v)) = car.filter(|_| !view.fly) {
-        own = true;
+        own = !view.third;
         if view.third {
             // сзади: камера догоняет дом мягко, чужие стены и деревья её не закрывают
             let k = view.back / 3.4;
