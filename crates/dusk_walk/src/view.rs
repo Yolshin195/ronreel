@@ -81,7 +81,7 @@ fn keys(
     if input.walk != Vec2::ZERO || input.jump || mouse.just_pressed(MouseButton::Left) || keys.any_just_pressed([KeyCode::KeyE, KeyCode::KeyV, KeyCode::KeyF]) {
         view.leaving = true;
     }
-    if keys.just_pressed(KeyCode::KeyN) {
+    if keys.just_pressed(KeyCode::KeyH) {
         view.quiet = !view.quiet;
     }
     if keys.just_pressed(KeyCode::Digit0) {
@@ -110,7 +110,7 @@ fn fly(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, mut view: ResMut<View>,
         return;
     }
     let rot = Quat::from_euler(EulerRot::YXZ, input.yaw, input.pitch, 0.0);
-    let up = keys.pressed(KeyCode::Space) as i32 - keys.pressed(KeyCode::KeyC) as i32;
+    let up = keys.pressed(KeyCode::Space) as i32 - keys.pressed(KeyCode::KeyQ) as i32;
     let speed = if input.run { 60.0 } else { 14.0 };
     let d = rot * Vec3::new(input.walk.x, 0.0, -input.walk.y) + Vec3::Y * up as f32;
     if view.gaze.is_some() {

@@ -9,7 +9,7 @@ use bevy::prelude::*;
 use bevy::time::Real;
 use bevy::ui::RelativeCursorPosition;
 
-use super::{sound, Aim, CamOp, Camcorder, Keys, Mic, Phase, PhoneApp};
+use super::{sound, Aim, CamOp, Camcorder, Keys, Mic, Phase, PhoneApp, Quiet};
 
 /// Экран телефона в углу окна.
 const SCREEN: (f32, f32) = (180.0, 320.0);
@@ -231,18 +231,17 @@ pub fn tap(
 }
 
 /// T — достать или убрать телефон, C — взять или поставить на штатив,
-/// R или B — видео (за рулём только B: R там возвращает на дорогу), Q — фото, X — другая камера, G — кого снимать, M — как камера
-/// двигается, Z — крупность, H — домашний экран.
+/// R — видео (одна работает и за рулём, и в облёте), Q — фото, X — другая камера, G — кого снимать, M — как камера
+/// двигается, Z — крупность, I — домашний экран.
 pub fn keyboard(keys: Res<ButtonInput<KeyCode>>, allowed: Res<Keys>, mut cam: ResMut<Camcorder>) {
     let Some(me) = cam.human().map(str::to_string) else { return };
     let mine = cam.holder.as_ref() == Some(&me);
-    let all = *allowed == Keys::All;
-    let op = if keys.just_pressed(KeyCode::KeyB) || (all && keys.just_pressed(KeyCode::KeyR)) {
+    let op = if keys.just_pressed(KeyCode::KeyR) {
         if matches!(cam.film, Phase::Idle) { CamOp::Start { countdown: None } } else { CamOp::Stop }
+    } else if *allowed != Keys::All {
+        return;
     } else if keys.just_pressed(KeyCode::KeyT) {
         if mine && !cam.pocket { CamOp::Pocket } else { CamOp::Take }
-    } else if !all {
-        return;
     } else if keys.just_pressed(KeyCode::KeyC) {
         if mine { CamOp::Place } else { CamOp::Take }
     } else if keys.just_pressed(KeyCode::KeyQ) {
@@ -260,7 +259,7 @@ pub fn keyboard(keys: Res<ButtonInput<KeyCode>>, allowed: Res<Keys>, mut cam: Re
         CamOp::Mode { mode: cam.mode.next() }
     } else if keys.just_pressed(KeyCode::KeyZ) {
         CamOp::Size { size: cam.size.next() }
-    } else if keys.just_pressed(KeyCode::KeyH) {
+    } else if keys.just_pressed(KeyCode::KeyI) {
         cam.app = if cam.app == PhoneApp::Home { PhoneApp::Camera } else { PhoneApp::Home };
         return;
     } else {
@@ -289,9 +288,9 @@ fn fold(text: &str) -> String {
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
 pub fn show(
     cam: Res<Camcorder>,
-    (allowed, around): (Res<Keys>, Res<super::Near>),
+    (allowed, around, quiet): (Res<Keys>, Res<super::Near>, Res<Quiet>),
     time: Res<Time<Real>>,
-    mut hud: Query<(&mut Text, &mut BackgroundColor), (With<Hud>, Without<Shutter>)>,
+    mut hud: Query<(&mut Text, &mut BackgroundColor, &mut Visibility), (With<Hud>, Without<Shutter>, Without<Frame>, Without<HomeScreen>)>,
     mut frame: Query<(&mut Visibility, &mut BorderColor), (With<Frame>, Without<HomeScreen>)>,
     mut home: Query<&mut Visibility, (With<HomeScreen>, Without<Frame>)>,
     mut status: Query<&mut Text, (With<Status>, Without<Hud>)>,
@@ -330,18 +329,17 @@ pub fn show(
         let lens = if cam.front { "фронтальная" } else { "основная" };
         format!("\n{hand}X — камера {lens}\nG — кого: {who} · Z — план {} · {moves}P — экран", cam.size.russian())
     };
-    let rec = if *allowed == Keys::All { "R" } else { "B" };
     let mut s = match &cam.film {
-        Phase::Idle => if mine && cam.pocket { setup.trim_start().to_string() } else { format!("{rec} — видео{}{setup}", if rec == "R" { " · Q — фото" } else { " · T — телефон" }) },
+        Phase::Idle => if mine && cam.pocket { setup.trim_start().to_string() } else { format!("R — видео{}{setup}", if *allowed == Keys::All { " · Q — фото" } else { "" }) },
         Phase::Countdown { left, mic: m, .. } if m.ready() => {
-            format!("Начинаю через {} · {mic} · {rec} — отмена{setup}", left.ceil().max(1.0))
+            format!("Начинаю через {} · {mic} · R — отмена{setup}", left.ceil().max(1.0))
         }
         Phase::Countdown { .. } => {
-            format!("Жду микрофон: если macOS спрашивает разрешение, нажми «Разрешить» · {rec} — отмена")
+            "Жду микрофон: если macOS спрашивает разрешение, нажми «Разрешить» · R — отмена".to_string()
         }
         Phase::Rolling(r) => {
             let t = (now - r.t0) as u32;
-            format!("● ЗАПИСЬ {}:{:02} · {mic} · {rec} — стоп{setup}", t / 60, t % 60)
+            format!("● ЗАПИСЬ {}:{:02} · {mic} · R — стоп{setup}", t / 60, t % 60)
         }
         Phase::Saving(_) => "Собираю ролик, микрофон выключен…".to_string(),
     };
@@ -368,7 +366,9 @@ pub fn show(
         s.clear();
     }
     let on_air = cam.mic().is_some();
-    for (mut t, mut bg) in &mut hud {
+    let busy = !matches!(cam.film, Phase::Idle) || now < cam.note.1;
+    for (mut t, mut bg, mut v) in &mut hud {
+        v.set_if_neq(if quiet.0 && !busy { Visibility::Hidden } else { Visibility::Inherited });
         if t.0 != s {
             t.0 = s.clone();
         }
@@ -381,7 +381,7 @@ pub fn show(
         }));
     }
 
-    let shown = cam.finder > 0 && !cam.pocket && !away;
+    let shown = cam.finder > 0 && !cam.pocket && !away && (busy || !quiet.0);
     for (mut v, mut b) in &mut frame {
         v.set_if_neq(if shown { Visibility::Inherited } else { Visibility::Hidden });
         let c = if on_air { Color::srgb(0.95, 0.15, 0.15) } else { Color::srgb(0.93, 0.52, 0.20) };

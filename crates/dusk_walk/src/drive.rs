@@ -205,7 +205,7 @@ fn steer(
     let f = t.rotation * Vec3::X;
     input.yaw = (-f.x).atan2(-f.z);
     // перевернулся, застрял или улетел с обрыва — обратно на дорогу, в свою полосу
-    if keys.just_pressed(KeyCode::KeyR)
+    if keys.just_pressed(KeyCode::KeyT)
         && let Some(road) = road
     {
         let (p, dir) = road.near(t.translation);

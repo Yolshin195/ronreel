@@ -91,14 +91,19 @@ impl Default for Near {
     }
 }
 
-/// Клавиши сейчас нужны другому: `C` в облёте, `R` у руля.
+/// Клавиши сейчас нужны другому: `Q` в облёте, `T` у руля.
 #[derive(Resource, Default, Clone, Copy, PartialEq, Eq)]
 pub enum Keys {
     #[default]
     All,
-    /// Только видео (`B`) и «достать» (`T`).
+    /// Только видео (`R`).
     Few,
 }
+
+/// Надписи и телефон в углу спрятаны. Пока идёт запись, они видны всё равно:
+/// человек должен знать, что микрофон включён.
+#[derive(Resource, Default)]
+pub struct Quiet(pub bool);
 
 /// Что открыто на телефоне. Новое приложение — новый вариант.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -359,6 +364,7 @@ impl Plugin for PhonePlugin {
             .init_resource::<WorldReady>()
             .init_resource::<Near>()
             .init_resource::<Keys>()
+            .init_resource::<Quiet>()
             .add_systems(Startup, setup)
             .add_systems(
                 Update,
