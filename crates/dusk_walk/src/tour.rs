@@ -4,7 +4,8 @@
 //! `&x,z` — идти к точке в координатах дома, `v` — сменить вид,
 //! `+имя` — кадр на ходу, `e` — действие (сесть, открыть), `^поворот,наклон` —
 //! взгляд, `*x,y,z,поворот,наклон` — смотреть со стороны (`*` — вернуться),
-//! `#r` — нажать клавишу, `~5` — подождать столько секунд.
+//! `#r` — нажать клавишу, `~5` — подождать столько секунд,
+//! `=файл` — ждать новых точек в файле (для проверки вместе с MCP).
 
 use avian3d::prelude::{Collisions, RigidBodyDisabled, SpatialQuery, SpatialQueryFilter};
 use home_walk::physics::Layer;
@@ -36,6 +37,7 @@ pub enum Leg {
     View,
     Stride(String),
     Act,
+    Listen(String),
     /// Камера со стороны: где, поворот и наклон. `None` — обратно к герою.
     Watch(Option<[f32; 5]>),
     /// Посмотреть: поворот и наклон, градусы.
@@ -77,6 +79,9 @@ pub fn parse(s: &str) -> Vec<Leg> {
             }
             if let Some(k) = p.strip_prefix('+') {
                 return Some(Leg::Stride(k.into()));
+            }
+            if let Some(k) = p.strip_prefix('=') {
+                return Some(Leg::Listen(k.into()));
             }
             if p == "e" {
                 return Some(Leg::Act);
@@ -227,6 +232,16 @@ fn tour(
                 commands.spawn(Screenshot::primary_window()).observe(save_to_disk(format!("{}/{name}.png", t.out)));
             }
             t.wait > 18
+        }
+        Leg::Listen(file) => {
+            if let Ok(more) = std::fs::read_to_string(file)
+                && !more.trim().is_empty()
+            {
+                let _ = std::fs::write(file, "");
+                let at = t.next;
+                t.legs.splice(at..at, parse(&more));
+            }
+            return;
         }
         Leg::Act => {
             if t.wait == 0 {

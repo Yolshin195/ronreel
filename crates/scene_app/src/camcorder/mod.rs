@@ -973,7 +973,7 @@ fn shoot(
         commands.spawn(Screenshot::image(cam.image.clone())).observe(move |c: On<ScreenshotCaptured>| {
             flying.fetch_sub(1, Ordering::SeqCst);
             for reply in &photos {
-                let _ = reply.send(jpeg(&c.image));
+                let _ = reply.send(jpeg(&c.image, 540, 960));
             }
             match c.image.clone().try_into_dynamic() {
                 Ok(img) => film::send(&tx, index, img.into_rgba8().into_raw()),
@@ -995,7 +995,7 @@ fn shoot(
         let photos = std::mem::take(&mut cam.photos);
         commands.spawn(Screenshot::image(cam.image.clone())).observe(move |c: On<ScreenshotCaptured>| {
             for reply in &photos {
-                let _ = reply.send(jpeg(&c.image));
+                let _ = reply.send(jpeg(&c.image, 540, 960));
             }
         });
     }
@@ -1017,10 +1017,10 @@ fn shoot(
 }
 
 /// Кадр для Claude: небольшой JPEG в base64.
-fn jpeg(img: &Image) -> Result<Value, String> {
+pub fn jpeg(img: &Image, w: u32, h: u32) -> Result<Value, String> {
     use base64::Engine;
     let img = img.clone().try_into_dynamic().map_err(|e| e.to_string())?;
-    let small = img.resize(540, 960, image::imageops::FilterType::Triangle).into_rgb8();
+    let small = img.resize(w, h, image::imageops::FilterType::Triangle).into_rgb8();
     let mut out = std::io::Cursor::new(Vec::new());
     image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 82)
         .encode_image(&small)

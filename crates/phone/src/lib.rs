@@ -10,8 +10,8 @@
 //! - `tools.rs` — те же команды для MCP-сервера.
 //!
 //! О мире телефон знает мало: снимает персонажей ([`Walker`]) с меткой
-//! [`OnCamera`] и ждёт [`WorldReady`]. Им он пишет в [`Acting`]: громкость
-//! речи и поднятую с телефоном руку.
+//! [`OnCamera`] и ждёт [`WorldReady`]. Человеку он пишет в [`Acting`]
+//! громкость речи, всем — поднятую руку, а о реплике сообщает [`Spoke`].
 //!
 //! Снимает вторая камера Bevy в текстуру: окно человека остаётся его
 //! собственным видом, служебных надписей в ролике нет. Часы одни —
@@ -72,8 +72,24 @@ const HEAD: f32 = 1.47;
 #[derive(Component, Debug, Clone)]
 pub struct OnCamera {
     pub name: String,
+    /// Как его зовут на экране.
+    pub title: String,
     /// Им управляет человек за этим компьютером.
     pub human: bool,
+    /// Входит в «оба»: остальные попадают в кадр, только если их выбрать.
+    pub lead: bool,
+}
+
+/// Персонаж начал реплику: рот, подпись над головой. `levels` — громкость
+/// тридцать раз в секунду, пусто — без голоса.
+#[derive(Message, Debug, Clone)]
+pub struct Spoke {
+    pub actor: String,
+    pub text: String,
+    pub seconds: f32,
+    pub levels: Vec<f32>,
+    /// Идёт запись: где объектив, в который стоит смотреть.
+    pub lens: Option<Vec3>,
 }
 
 /// Мир загружен, можно снимать.
@@ -180,7 +196,9 @@ struct Playing {
 struct Seen {
     entity: Entity,
     name: String,
+    title: String,
     human: bool,
+    lead: bool,
     head: Vec3,
     /// Куда смотрит, и то же по земле.
     gaze: Vec3,
@@ -292,7 +310,7 @@ impl Camcorder {
             "human_is_speaking": self.human_voice,
             "lines_waiting": self.queue.iter().filter(|c| matches!(c, Cue::Say(_))).count(),
             "speaking_now": self.playing.first().map(|p| p.line.actor.clone()),
-            "characters": self.cast.iter().map(|s| json!({"name": s.name, "human": s.human, "head": r(s.head)})).collect::<Vec<_>>(),
+            "characters": self.cast.iter().map(|s| json!({"name": s.name, "human": s.human, "title": s.title, "head": r(s.head)})).collect::<Vec<_>>(),
             "held_by": self.holder,
             "in_pocket": self.pocket,
             "lens": if self.front { "front" } else { "back" },
@@ -346,6 +364,7 @@ impl Plugin for PhonePlugin {
         app.insert_resource(self.0.clone())
             .insert_resource(script::Lines::load(self.0.script.as_deref()))
             .init_resource::<WorldReady>()
+            .add_message::<Spoke>()
             .init_resource::<Keys>()
             .init_resource::<Quiet>()
             .add_systems(Startup, setup)
@@ -444,13 +463,15 @@ fn look_around(mut cam: ResMut<Camcorder>, actors: Query<(Entity, &OnCamera, &Wa
         cam.cast.push(Seen {
             entity,
             name: a.name.clone(),
+            title: a.title.clone(),
             human: a.human,
+            lead: a.lead,
             head: t.translation + Vec3::Y * up,
             gaze: Quat::from_euler(EulerRot::YXZ, w.yaw, w.pitch, 0.0) * Vec3::NEG_Z,
             dir: Quat::from_rotation_y(w.yaw) * Vec3::NEG_Z,
         });
     }
-    cam.cast.sort_by(|a, b| b.human.cmp(&a.human).then(a.name.cmp(&b.name)));
+    cam.cast.sort_by(|a, b| b.human.cmp(&a.human).then(b.lead.cmp(&a.lead)).then(a.name.cmp(&b.name)));
     // Герой ушёл из мира вместе с телефоном: телефон остаётся на месте.
     if cam.holder.as_ref().is_some_and(|h| cam.who(h).is_none()) {
         cam.holder = None;
@@ -694,8 +715,8 @@ fn listen(mut cam: ResMut<Camcorder>, time: Res<Time<Real>>, mut voices: Query<(
     }
 }
 
-/// Реплики Claude: дождаться паузы, начать вовремя, двигать рот.
-fn speak(mut cam: ResMut<Camcorder>, options: Res<Options>, time: Res<Time<Real>>, mut voices: Query<(&OnCamera, &mut Acting)>) {
+/// Реплики Claude: дождаться паузы и начать вовремя.
+fn speak(mut cam: ResMut<Camcorder>, options: Res<Options>, time: Res<Time<Real>>, mut spoke: MessageWriter<Spoke>) {
     let (now, dt) = (time.elapsed_secs_f64(), time.delta_secs());
     cam.playing.retain(|p| now - p.since < p.seconds);
     let (voice, talks) = (cam.human_voice, !cam.playing.is_empty());
@@ -731,14 +752,9 @@ fn speak(mut cam: ResMut<Camcorder>, options: Res<Options>, time: Res<Time<Real>
         // Без голоса субтитр висит, пока его читают.
         let seconds = line.clip.as_ref().map_or(1.0 + line.text.chars().count() as f64 * 0.06, |c| c.seconds() as f64);
         let subtitles = rules::subtitles(&line.text, 44);
+        let levels = line.clip.as_ref().map_or(vec![], |c| (0..(c.seconds() * 30.0) as usize).map(|i| c.level_at(i as f32 / 30.0)).collect());
+        spoke.write(Spoke { actor: line.actor.clone(), text: line.text.clone(), seconds: seconds as f32, levels, lens: recording.then_some(cam.eye) });
         cam.playing.push(Playing { line, seconds, since: now, subtitles });
-    }
-    for (who, mut v) in voices.iter_mut().filter(|v| !v.0.human) {
-        let level = cam.playing.iter().find(|p| p.line.actor == who.name).map_or(0.0, |p| {
-            let t = (now - p.since + PICTURE_LAG) as f32;
-            p.line.clip.as_ref().map_or(0.4 + 0.3 * (t * 11.0).sin(), |c| c.level_at(t))
-        });
-        v.voice = level;
     }
 }
 
@@ -835,7 +851,7 @@ fn aim_camera(
         .iter()
         .filter(|s| holder.as_ref().is_none_or(|h| h.name != s.name))
         .filter(|s| match &cam.aim {
-            Aim::Both => s.head.distance(eye) < NEAR,
+            Aim::Both => s.lead && s.head.distance(eye) < NEAR,
             Aim::Actor(n) => s.name == *n,
             Aim::Point(_) => false,
         })
@@ -856,7 +872,7 @@ fn aim_camera(
         if cam.front {
             let others: Vec<_> = match &cam.aim {
                 Aim::Actor(n) if *n == h.name => vec![],
-                _ => cam.cast.iter().filter(|o| o.name != h.name).map(|o| t3(o.head)).collect(),
+                _ => cam.cast.iter().filter(|o| o.lead && o.name != h.name).map(|o| t3(o.head)).collect(),
             };
             framing = rules::selfie(t3(cam.eye), t3(h.head), &others, cam.size, aspect);
         } else if h.human || heads.is_empty() {
@@ -958,7 +974,7 @@ fn shoot(
         commands.spawn(Screenshot::image(cam.image.clone())).observe(move |c: On<ScreenshotCaptured>| {
             flying.fetch_sub(1, Ordering::SeqCst);
             for reply in &photos {
-                let _ = reply.send(jpeg(&c.image));
+                let _ = reply.send(jpeg(&c.image, 540, 960));
             }
             if let Some(k) = &keep {
                 k.save(&c.image);
@@ -984,7 +1000,7 @@ fn shoot(
         let keep = cam.take_photo(now, &options);
         commands.spawn(Screenshot::image(cam.image.clone())).observe(move |c: On<ScreenshotCaptured>| {
             for reply in &photos {
-                let _ = reply.send(jpeg(&c.image));
+                let _ = reply.send(jpeg(&c.image, 540, 960));
             }
             if let Some(k) = &keep {
                 k.save(&c.image);
@@ -1071,10 +1087,10 @@ fn keep_photos(mut cam: ResMut<Camcorder>, time: Res<Time<Real>>) {
 }
 
 /// Кадр для Claude: небольшой JPEG в base64.
-fn jpeg(img: &Image) -> Result<Value, String> {
+pub fn jpeg(img: &Image, w: u32, h: u32) -> Result<Value, String> {
     use base64::Engine;
     let img = img.clone().try_into_dynamic().map_err(|e| e.to_string())?;
-    let small = img.resize(540, 960, image::imageops::FilterType::Triangle).into_rgb8();
+    let small = img.resize(w, h, image::imageops::FilterType::Triangle).into_rgb8();
     let mut out = std::io::Cursor::new(Vec::new());
     image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 82)
         .encode_image(&small)

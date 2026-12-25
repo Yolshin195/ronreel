@@ -34,6 +34,8 @@ pub struct Acting {
     /// Держит телефон в правой руке, 0..1; `selfie` — на вытянутой, к себе.
     pub phone: f32,
     pub selfie: bool,
+    /// Смотрит вдаль, ладонь козырьком.
+    pub shade: bool,
 }
 
 /// Смотрит из собственных глаз: тело прячется от своей камеры.
@@ -192,7 +194,8 @@ fn seat_angles(h: f32, s: &Size) -> (f32, f32) {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn stance(phase: f32, k: f32, seat: Option<(SeatKind, f32)>, size: &Size, look: (f32, f32), wave: f32, voice: f32, phone: (f32, bool), t: f32) -> Pose {
+fn stance(phase: f32, k: f32, seat: Option<(SeatKind, f32)>, size: &Size, look: (f32, f32), act: &Acting, voice: f32, t: f32) -> Pose {
+    let wave = act.wave;
     let mut j = [Quat::IDENTITY; COUNT];
     let s = phase.sin() * k;
     let breath = (t * 1.7).sin() * 0.012;
@@ -234,11 +237,15 @@ fn stance(phase: f32, k: f32, seat: Option<(SeatKind, f32)>, size: &Size, look: 
         j[4] = j[4].slerp(rx(-0.55 + 0.12 * beat), voice * 0.8);
         j[6] = j[6].slerp(rx(-1.05 + 0.3 * (t * 7.1).sin()), voice * 0.8);
     }
-    if phone.0 > 0.0 {
-        let (arm, fore) = if phone.1 { (-1.5, -0.15) } else { (-1.05, -0.75) };
+    if act.shade {
+        j[3] = Quat::from_rotation_z(-1.2) * rx(-0.25);
+        j[5] = Quat::from_rotation_z(-2.35) * rx(-0.2);
+    }
+    if act.phone > 0.0 {
+        let (arm, fore) = if act.selfie { (-1.5, -0.15) } else { (-1.05, -0.75) };
         // `arm_l` названа от зрителя: это правая рука самого персонажа
-        j[3] = j[3].slerp(rx(arm), phone.0);
-        j[5] = j[5].slerp(rx(fore), phone.0);
+        j[3] = j[3].slerp(rx(arm), act.phone);
+        j[5] = j[5].slerp(rx(fore), act.phone);
     }
     if wave > 0.0 {
         let k = (wave / 0.3).min(1.0);
@@ -325,7 +332,7 @@ fn pose(
             root.translation = root.translation.lerp(at, q);
             root.rotation = if kind.is_none() { rot } else { root.rotation.slerp(rot, q) };
         }
-        let p = stance(b.phase, stride, kind, &b.size, look, act.wave, b.voice, (act.phone, act.selfie), b.t);
+        let p = stance(b.phase, stride, kind, &b.size, look, &act, b.voice, b.t);
         let quick = if kind.is_none() && stride > 0.05 { k(24.0) } else { k(9.0) };
         for (e, goal) in b.joints.iter().zip(p.joints) {
             if let Some(mut t) = e.and_then(|e| joints.get_mut(e).ok()) {
@@ -395,7 +402,7 @@ mod tests {
 
     #[test]
     fn head_turns_to_the_look() {
-        let p = stance(0.0, 0.0, None, &Size::default(), (0.5, 0.0), 0.0, 0.0, (0.0, false), 0.0);
+        let p = stance(0.0, 0.0, None, &Size::default(), (0.5, 0.0), &Acting::default(), 0.0, 0.0);
         let f = p.joints[1] * p.joints[2] * Vec3::Z;
         assert!((f.x.atan2(f.z) - 0.5).abs() < 0.02);
     }

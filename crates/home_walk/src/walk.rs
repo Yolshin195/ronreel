@@ -281,8 +281,9 @@ fn share_seat(seated: Res<Seated>, mut player: Query<&mut Walker, With<Player>>)
     }
 }
 
-/// Кто сидит, едет вместе с домом.
-fn hold_seated(homes: Query<&GlobalTransform, Without<Walker>>, mut walkers: Query<(&Walker, &mut Transform)>) {
+/// Кто сидит, едет вместе с домом. Место берём этого же кадра: по прошлому
+/// сидящий отставал бы от едущего дома.
+pub fn hold_seated(homes: Query<&Transform, Without<Walker>>, mut walkers: Query<(&Walker, &mut Transform)>) {
     for (w, mut p) in &mut walkers {
         if let Some((s, home)) = &w.seat
             && let Ok(h) = homes.get(*home)

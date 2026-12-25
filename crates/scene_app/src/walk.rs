@@ -17,7 +17,8 @@ use crate::scene::{srgb, v3};
 const FONT: &str = "fonts/DejaVuSans.ttf";
 
 /// Окно прогулки. Размер — `WALK_SIZE=1280x720`.
-pub fn run(assets: String, def: SceneDef, start: Option<String>, phone: phone::Options) {
+pub fn run(assets: String, def: SceneDef, start: Option<String>, phone: phone::Options, port: Option<u16>) {
+    let (link, inbox) = phone::tools::link();
     let size = std::env::var("WALK_SIZE").ok().and_then(|s| {
         let (w, h) = s.split_once('x')?;
         Some((w.parse().ok()?, h.parse().ok()?))
@@ -50,8 +51,10 @@ pub fn run(assets: String, def: SceneDef, start: Option<String>, phone: phone::O
         DuskWalkPlugin { root: format!("worlds/{world}"), start },
         companion::CompanionPlugin,
     ))
+    .insert_resource(inbox)
     .add_plugins(crate::walk_phone::WalkPhonePlugin(phone))
-    .add_systems(Startup, light_and_camera);
+    .add_systems(Startup, light_and_camera)
+    .add_plugins(crate::valley::ValleyMcp { port, phone: link });
     if !test {
         app.add_plugins(hud::HudPlugin { font: FONT.into() });
     }

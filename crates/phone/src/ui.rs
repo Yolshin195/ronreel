@@ -310,7 +310,7 @@ pub fn show(
     let who = match &cam.aim {
         Aim::Both => "оба".to_string(),
         Aim::Actor(a) if Some(a.as_str()) == me => "ты".into(),
-        Aim::Actor(a) => a.clone(),
+        Aim::Actor(a) => cam.who(a).map_or(a.clone(), |s| s.title.clone()),
         Aim::Point(_) => "место".into(),
     };
     let mine = me.is_some() && cam.holder.as_deref() == me;
@@ -353,9 +353,6 @@ pub fn show(
     }
     if !cam.hint.is_empty() {
         s.push_str(&format!("\nТвоя реплика: {}", fold(&cam.hint)));
-    }
-    if let Some(p) = cam.playing.last() {
-        s.push_str(&format!("\n{}", fold(&format!("{}: {}", p.line.actor, p.line.text))));
     }
     if now < cam.note.1 {
         s.push_str(&format!("\n{}", cam.note.0));

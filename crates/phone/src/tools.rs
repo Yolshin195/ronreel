@@ -116,7 +116,7 @@ pub fn tools() -> Vec<Value> {
     };
     vec![
         tool("phone_status", "The phone that films vertical 9:16 clips and takes photos: phase, seconds, microphone, whether the human is speaking right now, who holds it, position, aim, characters in the world, last clip.", json!({}), &[]),
-        tool("phone_take", "Pick the phone up from its tripod (stand within 1.8 m) or take it out of your pocket. Then you film where you face.", json!({}), &[]),
+        tool("phone_take", "Pick the phone up from its tripod (stand within 1.8 m: walk to its x, z from phone_status) or take it out of your pocket. Then you film where you face.", json!({}), &[]),
         tool("phone_pocket", "Put the phone you hold into your pocket.", json!({}), &[]),
         tool("phone_place", "Put the phone you hold on its tripod right in front of you.", json!({}), &[]),
         tool("phone_aim", "Choose the shot. Every field is optional. target: a character, \"both\" (everyone nearby), or \"x, y, z\". mode: still (fixed), track (turns after the target), fly (floats in front of the target). size: close, medium, wide. lens: back, or front (a selfie when the phone is in the hand). Moves are smooth, fine while recording. Check with phone_look.",
@@ -127,7 +127,7 @@ pub fn tools() -> Vec<Value> {
         tool("rec_start", "Turn on the human's microphone, count down, start recording. Returns when recording has started. Only when the human asked for it: it records their voice.",
              json!({"countdown": {"type": "number", "description": "Seconds, default 3"}}), &[]),
         tool("rec_stop", "Stop recording, turn the microphone off, build the MP4. Returns the file path in last_clip.", json!({}), &[]),
-        tool("say", "Speak a line aloud: text-to-speech that the human hears and the clip records, with subtitles. 1-2 short sentences, in Russian. Making the voice takes a second or two, so prepare lines ahead: with after_pause=true the line waits until the human has spoken and gone quiet. You do not hear the human's words.",
+        tool("say", "Speak a line aloud: text-to-speech that the human hears and the clip records, with subtitles. 1-2 short sentences, in Russian. Making the voice takes a second or two, so send lines ahead, but after rec_start: with after_pause=true each one waits until the human has spoken and gone quiet (when nothing is recording it is said at once). You do not hear the human's words.",
              json!({"text": {"type": "string"},
                     "pronounce": {"type": "string", "description": "What the voice should read if it differs from the text, e.g. foreign names in Cyrillic: \"Клод\""},
                     "after_pause": {"type": "boolean", "description": "While recording: wait for the human to finish talking"}}), &["text"]),

@@ -14,7 +14,7 @@ use home_walk::data::SeatKind;
 use home_walk::home::{Home, LooseItem, RonText, Spot, SteeringWheel, Toggle};
 use home_walk::physics::{Door, Layer};
 use home_walk::walk::Seated;
-use home_walk::{Player, PlayerInput};
+use home_walk::{Player, PlayerInput, Walker};
 
 use crate::view::View;
 
@@ -278,9 +278,9 @@ fn traffic_bodies(mut commands: Commands, new: Query<Entity, Added<Traveller>>) 
 }
 
 /// ...и пропускают того, кто на дороге.
-fn tell_traffic(mut busy: ResMut<Obstacles>, player: Query<&Transform, With<Player>>, cars: Query<&Transform, With<Vehicle>>) {
+fn tell_traffic(mut busy: ResMut<Obstacles>, people: Query<&Transform, With<Walker>>, cars: Query<&Transform, With<Vehicle>>) {
     busy.0.clear();
-    busy.0.extend(player.iter().map(|t| t.translation));
+    busy.0.extend(people.iter().map(|t| t.translation));
     for t in &cars {
         busy.0.extend([-3.5, 0.0, 3.5].map(|x| t.transform_point(Vec3::X * x)));
     }
