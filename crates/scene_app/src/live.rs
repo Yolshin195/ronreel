@@ -16,8 +16,9 @@ use scene_core::nav::RADIUS;
 use scene_core::Action;
 use serde_json::{json, Value};
 use std::sync::mpsc::{Receiver, Sender};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
+use crate::camcorder::{sound::Clip, Camcorder, Waiting};
 use crate::humanoid::Stance;
 use crate::player::Player;
 use crate::scene::{Actor, CameraRig, FollowRequest, Nav, SceneAssets, SceneSpec};
@@ -26,8 +27,13 @@ use crate::scene::{Actor, CameraRig, FollowRequest, Nav, SceneAssets, SceneSpec}
 pub enum Cmd {
     /// Действие актёра (или камеры: актёр `camera`).
     Do { actor: String, action: Action },
+    /// Реплика: с голосом, если его уже озвучили; `after_pause` — сказать,
+    /// когда человек договорит (слышно по микрофону камеры).
+    Say { actor: String, text: String, seconds: Option<f32>, clip: Option<Arc<Clip>>, after_pause: bool },
     /// Состояние сцены.
     State,
+    /// Кадр видоискателя камеры (ответ приходит, когда он нарисован).
+    Photo,
 }
 
 pub struct Request {
@@ -48,11 +54,13 @@ pub struct Live {
     /// Мышь сдвинулась с зажатой кнопкой — это поворот камеры, не щелчок.
     dragged: f32,
     pub mcp: Option<String>,
+    /// Реплики, которые ждут, пока человек договорит.
+    pub waiting: Vec<Waiting>,
 }
 
 impl Live {
     pub fn new(director: Director, player: String, mcp: Option<String>) -> Self {
-        Self { director, player, dragged: 0.0, mcp }
+        Self { director, player, dragged: 0.0, mcp, waiting: vec![] }
     }
 }
 
@@ -152,7 +160,29 @@ pub fn command(live: &mut Live, player: &mut Player, actor: &str, action: Action
     }))
 }
 
+/// Реплика актёра. С голосом она длится ровно столько, сколько звучит.
+pub fn say(
+    live: &mut Live,
+    player: &mut Player,
+    cam: Option<&mut Camcorder>,
+    actor: &str,
+    text: String,
+    seconds: Option<f32>,
+    clip: Option<Arc<Clip>>,
+) -> Result<Value, String> {
+    let now = player.time;
+    let duration = clip.as_ref().map(|c| c.seconds()).or(seconds);
+    let mut v = command(live, player, actor, Action::Say { text: text.clone(), duration })?;
+    if let (Some(clip), Some(cam)) = (clip, cam) {
+        let at = now + v["starts_in"].as_f64().unwrap_or(0.0) as f32;
+        cam.cue(at, actor, &text, clip);
+        v["voiced"] = json!(true);
+    }
+    Ok(v)
+}
+
 /// Команды от MCP и скриптов.
+#[allow(clippy::too_many_arguments)]
 fn inbox(
     inbox: Option<Res<Inbox>>,
     mut live: ResMut<Live>,
@@ -161,13 +191,33 @@ fn inbox(
     actors: Query<(&Actor, &Transform, &Stance)>,
     rigs: Query<&CameraRig>,
     assets: Res<SceneAssets>,
+    mut cam: Option<ResMut<Camcorder>>,
 ) {
     let Some(inbox) = inbox else { return };
     let Ok(rx) = inbox.0.lock() else { return };
     while let Ok(req) = rx.try_recv() {
         let res = match req.cmd {
             Cmd::Do { actor, action } => command(&mut live, &mut player, &actor, action),
-            Cmd::State => Ok(state(&live, &player, &spec, &actors, &rigs, &assets)),
+            Cmd::Say { actor, text, clip, after_pause: true, .. } => {
+                let queue = live.waiting.len() + 1;
+                live.waiting.push(Waiting { actor, text, clip });
+                Ok(json!({"ok": true, "waiting_for_pause": true, "place_in_queue": queue}))
+            }
+            Cmd::Say { actor, text, seconds, clip, .. } => {
+                say(&mut live, &mut player, cam.as_deref_mut(), &actor, text, seconds, clip)
+            }
+            Cmd::State => {
+                let mut v = state(&live, &player, &spec, &actors, &rigs, &assets);
+                v["clip_camera"] = cam.as_ref().map(|c| c.status()).unwrap_or_default();
+                Ok(v)
+            }
+            Cmd::Photo => match cam.as_mut() {
+                Some(c) => {
+                    c.photo(req.reply);
+                    continue;
+                }
+                None => Err("камеры для роликов нет".into()),
+            },
         };
         let _ = req.reply.send(res);
     }
@@ -187,7 +237,9 @@ fn state(
         .iter()
         .map(|(a, t, st)| {
             let p = t.translation;
-            let busy = live.director.actors.get(&a.0).map(|p| (p.busy_until - now).max(0.0)).unwrap_or(0.0);
+            let mut busy = live.director.actors.get(&a.0).map(|p| (p.busy_until - now).max(0.0)).unwrap_or(0.0);
+            // Реплика ждёт паузы в речи человека — актёр ещё не закончил.
+            busy += live.waiting.iter().filter(|w| w.actor == a.0).count() as f32;
             json!({
                 "name": a.0,
                 "position": [r(p.x), r(p.y), r(p.z)],

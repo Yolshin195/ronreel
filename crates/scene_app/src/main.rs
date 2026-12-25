@@ -5,6 +5,7 @@
 
 mod actions;
 mod alive;
+mod camcorder;
 mod dusk;
 mod editor;
 mod frame;
@@ -45,10 +46,19 @@ struct Args {
     script: Option<String>,
     /// Файл, открытый в панели при старте (`--edit scripts/evening.rhai`).
     edit: Option<String>,
+    /// Чем говорит Claude (`--voice supertonic|mac|off|"команда {out}"`).
+    voice: Option<String>,
+    /// Какой микрофон (часть имени, `off` или `file:голос.wav`).
+    mic: Option<String>,
+    /// Звук из динамиков, без наушников: глушить микрофон, пока говорит Claude.
+    speakers: bool,
+    /// Ширина ролика (1080; 720, если компьютер не успевает).
+    clip_width: u32,
 }
 
 fn parse_args() -> Args {
-    let mut a = Args { scenario: None, play: None, walk: None, player: None, vertical: false, mcp_port: Some(8765), script: None, edit: None };
+    let mut a = Args { scenario: None, play: None, walk: None, player: None, vertical: false, mcp_port: Some(8765), script: None, edit: None,
+        voice: std::env::var("SCENE_VOICE").ok(), mic: std::env::var("SCENE_MIC").ok(), speakers: false, clip_width: 1080 };
     if let Some(p) = std::env::var("SCENE_MCP_PORT").ok().and_then(|p| p.parse().ok()) {
         a.mcp_port = Some(p);
     }
@@ -71,6 +81,10 @@ fn parse_args() -> Args {
             "--no-mcp" => a.mcp_port = None,
             "--script" => a.script = it.next(),
             "--edit" => a.edit = it.next(),
+            "--voice" => a.voice = it.next(),
+            "--mic" => a.mic = it.next(),
+            "--speakers" => a.speakers = true,
+            "--clip" => a.clip_width = it.next().and_then(|p| p.parse().ok()).unwrap_or(1080),
             _ => a.scenario = Some(x),
         }
     }
@@ -196,6 +210,16 @@ fn main() {
                 .or_else(|| scene_def.actors.iter().find(|(_, a)| a.rig.is_some()).map(|(n, _)| n.clone()))
                 .or_else(|| scene_def.actors.keys().next().cloned())
                 .unwrap_or_default();
+            match camcorder::voice::Engine::pick(args.voice.as_deref()) {
+                Ok(engine) => {
+                    println!("Голос Claude: {}", engine.title());
+                    camcorder::voice::configure(camcorder::voice::Settings { engine, human: player.clone() });
+                }
+                Err(e) => {
+                    eprintln!("{e}");
+                    std::process::exit(2);
+                }
+            }
             let (tx, rx) = std::sync::mpsc::channel();
             // Одни и те же скрипты у MCP, панели и --script.
             let scripts = script::Scripts::default();
@@ -301,7 +325,15 @@ fn main() {
         app.add_plugins(dusk::DuskPlugin { world });
     }
     if let Some(live) = live {
-        app.insert_resource(live).add_plugins(live::LivePlugin);
+        let root = assets_path.canonicalize().unwrap_or_else(|_| assets_path.clone());
+        app.insert_resource(live).add_plugins(live::LivePlugin).add_plugins(camcorder::CamcorderPlugin(camcorder::Options {
+            // Рядом с assets: ronreel/out/clips.
+            out: root.parent().unwrap_or(&root).join("out").join("clips"),
+            mic: args.mic.clone().unwrap_or_default(),
+            speakers: args.speakers,
+            width: args.clip_width,
+            steps: std::env::var("SCENE_CLOCK").is_ok_and(|c| c == "steps"),
+        }));
         if let Some(inbox) = inbox {
             app.insert_resource(inbox);
         }
@@ -314,6 +346,15 @@ fn main() {
                         Some(p) => vec!["--port".into(), p.to_string()],
                         None => vec!["--no-mcp".into()],
                     };
+                    for (flag, v) in [("--voice", &args.voice), ("--mic", &args.mic)] {
+                        if let Some(v) = v {
+                            ed.keep_args.extend([flag.to_string(), v.clone()]);
+                        }
+                    }
+                    if args.speakers {
+                        ed.keep_args.push("--speakers".into());
+                    }
+                    ed.keep_args.extend(["--clip".into(), args.clip_width.to_string()]);
                     ed
                 })
                 .add_plugins(editor::EditorPlugin);

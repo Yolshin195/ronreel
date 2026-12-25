@@ -10,12 +10,15 @@
 
 use std::collections::BTreeMap;
 
+use crate::camcorder::CamOp;
 use crate::nav::{self, NavDef, XZ};
 use crate::scenario::{Action, Scenario, Step};
 use crate::set::SceneDef;
 
 /// Скорость шага, м/с.
 pub const WALK_SPEED: f32 = 1.5;
+/// Имя точки разметки, где сейчас стоит камера для роликов.
+pub const CAMERA_POINT: &str = "camera";
 /// Сидящий куб: центр над точкой сиденья.
 const CUBE_SEAT_LIFT: f32 = 0.78;
 
@@ -191,6 +194,31 @@ impl Director {
                 steps.push(step(t, Action::MoveTo { x, y, z, duration }));
                 t += duration;
             }
+            // Взять камеру — подойти к ней, поставить — донести до места.
+            // Где камера сейчас, знает точка разметки `CAMERA_POINT`.
+            Action::Camcorder { op } => {
+                let goal = match &op {
+                    CamOp::Take => Some((self.nav.place(CAMERA_POINT).ok_or("камеры на карте нет")?, 1.3)),
+                    CamOp::Place { at: Some(to) } => Some((self.resolve(to)?, 0.3)),
+                    _ => None,
+                };
+                if let Some((goal, reach)) = goal {
+                    let here = (plan.pos.0, plan.pos.2);
+                    if dist2(here, goal) > reach * reach {
+                        if plan.seat.is_some() {
+                            steps.push(step(t, Action::Stand));
+                            t += Action::SEAT_SECONDS;
+                            self.stand_up(&mut plan);
+                        }
+                        let goal = self.nav.nearest_free(goal, nav::RADIUS).unwrap_or(goal);
+                        if let Some(s) = self.walk(&mut plan, goal, t)? {
+                            t += s.action.duration();
+                            steps.push(s);
+                        }
+                    }
+                }
+                steps.push(step(t, Action::Camcorder { op }));
+            }
             other => {
                 t += other.duration();
                 steps.push(step(t - other.duration(), other));
@@ -345,6 +373,23 @@ mod tests {
         assert!(d.resolve("nowhere").is_err());
         let f = d.plan(0.0, "a", Action::LookAt { target: "b".into() }, true).unwrap();
         assert!(matches!(f[0].action, Action::Face { .. }));
+    }
+
+    #[test]
+    fn taking_the_camera_walks_to_it_first() {
+        let sc = scene();
+        let mut d = Director::new(&sc, crate::Format::Vertical);
+        let take = Action::Camcorder { op: CamOp::Take };
+        assert!(d.plan(0.0, "a", take.clone(), true).is_err(), "камеры ещё нет");
+        d.nav.points.insert(CAMERA_POINT.into(), (1.0, 3.4));
+        let s = d.plan(0.0, "a", take.clone(), true).unwrap();
+        assert!(matches!(s[0].action, Action::Path { .. }));
+        assert_eq!(s.last().unwrap().action, take);
+        assert!(s.last().unwrap().at > 1.0, "берёт, только когда дошёл");
+        let put = Action::Camcorder { op: CamOp::Place { at: Some("door".into()) } };
+        assert_eq!(d.plan(0.0, "a", put, true).unwrap().len(), 2);
+        // уже рядом — без лишнего шага
+        assert_eq!(d.plan(20.0, "a", Action::Camcorder { op: CamOp::Place { at: None } }, true).unwrap().len(), 1);
     }
 
     #[test]

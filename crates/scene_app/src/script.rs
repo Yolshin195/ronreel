@@ -15,6 +15,7 @@
 //! возвращает, через сколько секунд она закончится: `wait(walk("cube", "dock_end"))`.
 
 use rhai::{Dynamic, Engine, EvalAltResult, Position};
+use scene_core::camcorder::{CamMode, CamOp, ShotSize};
 use scene_core::{Action, GestureKind, Mood};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -151,11 +152,61 @@ impl Scripts {
         engine.register_fn("sit", move |actor: &str, seat: &str| a(actor, Action::Sit { seat: seat.into() }));
         let a = act.clone();
         engine.register_fn("stand", move |actor: &str| a(actor, Action::Stand));
-        let a = act.clone();
-        engine.register_fn("say", move |actor: &str, text: &str| a(actor, Action::Say { text: text.into(), duration: None }));
-        let a = act.clone();
-        engine.register_fn("say", move |actor: &str, text: &str, secs: f64| {
-            a(actor, Action::Say { text: text.into(), duration: Some(secs as f32) })
+        // Реплика с голосом (у всех, кроме героя человека). Третье — либо
+        // секунды, либо что произнести вместо текста («Клод»).
+        let say = {
+            let b = bridge.clone();
+            move |actor: &str, text: &str, read: Option<&str>, secs: Option<f64>, after: bool| -> Res<f64> {
+                let v = b.say(actor, text, read, secs.map(|s| s as f32), after).map_err(err)?;
+                Ok(v["ends_in"].as_f64().unwrap_or(0.0))
+            }
+        };
+        let a = say.clone();
+        engine.register_fn("say", move |actor: &str, text: &str| a(actor, text, None, None, false));
+        let a = say.clone();
+        engine.register_fn("say", move |actor: &str, text: &str, secs: f64| a(actor, text, None, Some(secs), false));
+        let a = say.clone();
+        engine.register_fn("say", move |actor: &str, text: &str, read: &str| a(actor, text, Some(read), None, false));
+        // …когда человек договорит в микрофон.
+        let a = say.clone();
+        engine.register_fn("say_after", move |actor: &str, text: &str| a(actor, text, None, None, true));
+        let a = say;
+        engine.register_fn("say_after", move |actor: &str, text: &str, read: &str| a(actor, text, Some(read), None, true));
+        // Камера для роликов.
+        let op = {
+            let a = act.clone();
+            move |actor: &str, op: CamOp| a(actor, Action::Camcorder { op })
+        };
+        let a = op.clone();
+        engine.register_fn("cam_take", move |actor: &str| a(actor, CamOp::Take));
+        let a = op.clone();
+        engine.register_fn("cam_place", move |actor: &str| a(actor, CamOp::Place { at: None }));
+        let a = op.clone();
+        engine.register_fn("cam_place", move |actor: &str, at: &str| a(actor, CamOp::Place { at: Some(at.into()) }));
+        let a = op.clone();
+        engine.register_fn("cam_aim", move |target: &str| a("camera", CamOp::Aim { target: target.into() }));
+        let a = op.clone();
+        engine.register_fn("cam_view", move |view: &str| a("camera", CamOp::View { name: view.into() }));
+        let a = op.clone();
+        engine.register_fn("cam_hint", move |text: &str| a("camera", CamOp::Hint { text: text.into() }));
+        let a = op.clone();
+        engine.register_fn("cam_mode", move |m: &str| -> Res<f64> {
+            let mode = CamMode::parse(m).ok_or_else(|| err(format!("cam_mode «{m}»: still, track или fly")))?;
+            a("camera", CamOp::Mode { mode })
+        });
+        let a = op;
+        engine.register_fn("cam_size", move |m: &str| -> Res<f64> {
+            let size = ShotSize::parse(m).ok_or_else(|| err(format!("cam_size «{m}»: close, medium или wide")))?;
+            a("camera", CamOp::Size { size })
+        });
+        let b = bridge.clone();
+        engine.register_fn("rec_start", move || -> Res<()> {
+            b.record(CamOp::Start { countdown: None }, 600.0).map(|_| ()).map_err(err)
+        });
+        let b = bridge.clone();
+        engine.register_fn("rec_stop", move || -> Res<String> {
+            let v = b.record(CamOp::Stop, 600.0).map_err(err)?;
+            Ok(v["last_clip"]["path"].as_str().unwrap_or("").to_string())
         });
         let a = act.clone();
         engine.register_fn("gesture", move |actor: &str, name: &str| -> Res<f64> {
@@ -191,16 +242,23 @@ impl Scripts {
             a("camera", Action::Shot { target: v(&t)?, direction: v(&d)?, distance: dist as f32, fov: None, duration: secs.max(0.05) as f32 })
         });
 
-        let c = cancelled.clone();
+        // Ждём по времени сцены: оно совпадает с часами, а на медленной
+        // машине (запись без видеокарты) отстаёт вместе с актёрами.
+        let (b, c) = (bridge.clone(), cancelled.clone());
         engine.register_fn("wait", move |secs: f64| -> Res<()> {
-            let end = Instant::now() + Duration::from_secs_f64(secs.clamp(0.0, 600.0));
-            while Instant::now() < end {
+            let now = || -> Res<f64> { Ok(b.state().map_err(err)?["time"].as_f64().unwrap_or(0.0)) };
+            let start = now()?;
+            loop {
                 if c() {
                     return Err(err("скрипт остановлен"));
                 }
+                let t = now()?;
+                // Сцену вернули в начало — ждать больше нечего.
+                if t >= start + secs.clamp(0.0, 600.0) || t < start {
+                    return Ok(());
+                }
                 std::thread::sleep(Duration::from_millis(30));
             }
-            Ok(())
         });
         let (b, c) = (bridge.clone(), cancelled.clone());
         engine.register_fn("wait_idle", move |actor: &str| -> Res<()> {
