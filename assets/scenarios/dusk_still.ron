@@ -1,0 +1,2 @@
+// Кадр заставки: сравнить с картинкой.
+Scenario(title: "Заставка", format: Landscape, scene: "dusk", cover: (at: 1.0, title: ""), actors: [], steps: [(at: 0.0, actor: "camera", action: Zoom(distance: 12.0, duration: 4.0))])

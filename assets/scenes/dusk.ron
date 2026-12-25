@@ -1,0 +1,52 @@
+// Мир заставки: поляна с костром на краю обрыва, внизу долина с рекой,
+// дорогой и огнями, на горизонте — исполинское колесо. Карта, небо и дымка
+// лежат в assets/worlds/dusk (вид — в её dusk.world.ron), собирает их
+// tools/world/build.py. Здесь — солнце, цвет кадра, камеры и актёры.
+// Оси движка: X вправо, Y вверх, -Z к колесу. Костёр у (-0.35, 0, 2.6).
+SceneDef(
+    name: "dusk",
+    world: "dusk",
+    background: (0.72, 0.46, 0.42),
+    ambient: 0.0,                 // рассеянный свет даёт небо мира
+    look: (
+        tonemapping: TonyMcMapface,
+        exposure: 0.35,
+        grading: (saturation: 1.12, contrast: 1.04, temperature: 0.0),
+        bloom: (intensity: 0.16),
+        fog: None,                // дымка своя, в мире
+        dof: None,
+        vignette: (intensity: 0.30, radius: 0.95),
+        outline: None,
+        camera: (sway: 0.25, push: 0.0),
+    ),
+    lights: [
+        // Низкое солнце из-за колеса справа: длинные тени на зрителя.
+        Directional(illuminance: 4800.0, from: (39.6, 22.5, -89.0), to: (0.0, 0.0, 0.0), shadows: true, color: (1.0, 0.838, 0.665)),
+        // Холодный свет неба со стороны зрителя.
+        Directional(illuminance: 550.0, from: (-35.0, 55.0, 85.0), to: (0.0, 0.0, 0.0), color: (0.766, 0.808, 1.0)),
+    ],
+    actors: {},
+    // Кадр заставки.
+    camera: (
+        vertical: (target: (0.9, 3.0, 0.0), direction: (0.0, 0.063, 0.998), distance: 14.5, fov: 58.0),
+        landscape: (target: (0.0, 2.4965, 0.024), direction: (0.0, 0.0628, 0.998), distance: 12.0, fov: 39.8),
+    ),
+    views: {
+        "aerial": (
+            vertical: (target: (20.0, -40.0, -150.0), direction: (0.1, 0.8, 1.0), distance: 420.0, fov: 50.0),
+            landscape: (target: (0.0, -40.0, -110.0), direction: (0.1, 0.9, 1.0), distance: 420.0, fov: 45.0),
+        ),
+        "station": (
+            vertical: (target: (108.0, -40.0, -140.0), direction: (-0.9, 0.22, 0.6), distance: 34.0, fov: 50.0),
+            landscape: (target: (108.0, -40.0, -140.0), direction: (-0.9, 0.22, 0.6), distance: 34.0, fov: 45.0),
+        ),
+        "town": (
+            vertical: (target: (62.0, -39.0, -295.0), direction: (0.35, 0.28, 1.0), distance: 75.0, fov: 50.0),
+            landscape: (target: (62.0, -39.0, -295.0), direction: (0.35, 0.28, 1.0), distance: 75.0, fov: 45.0),
+        ),
+        "camp": (
+            vertical: (target: (25.0, -42.0, -196.0), direction: (0.6, 0.3, 1.0), distance: 42.0, fov: 50.0),
+            landscape: (target: (25.0, -42.0, -196.0), direction: (0.6, 0.3, 1.0), distance: 42.0, fov: 45.0),
+        ),
+    },
+)

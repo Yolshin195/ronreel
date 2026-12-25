@@ -31,8 +31,13 @@ pub fn take_shots(
     mut commands: Commands,
     player: Res<Player>,
     shots: Option<ResMut<Shots>>,
+    world: Option<Res<dusk_world::WorldReady>>,
     mut exit: MessageWriter<AppExit>,
 ) {
+    // мир ещё грузится — рано снимать
+    if world.is_some_and(|w| !w.0) {
+        return;
+    }
     let Some(mut shots) = shots else { return };
     if let Some(&t) = shots.times.get(shots.next) {
         if player.time >= t {

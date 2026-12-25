@@ -1,0 +1,13 @@
+// Пробный ролик в мире заставки: от костра, мимо путника, над долиной.
+// Без реплик: только камера, огонь, дым и фургоны на дороге.
+Scenario(
+    title: "Сумерки: проба",
+    format: Vertical,
+    scene: "dusk",
+    cover: (at: 1.5, title: ""),
+    actors: [],
+    steps: [
+        (at: 0.0, actor: "camera", action: Shot(target: (0.15, 2.65, 0.0), direction: (0.0, 0.0, 1.0), distance: 12.0, fov: 60.0, duration: 0.01)),
+        (at: 0.4, actor: "camera", action: Shot(target: (13.9, 6.0, -86.7), direction: (-0.155, 0.165, 0.974), distance: 12.0, fov: 60.0, duration: 11.0)),
+    ],
+)

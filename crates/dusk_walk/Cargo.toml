@@ -1,0 +1,13 @@
+[package]
+name = "dusk_walk"
+version.workspace = true
+edition.workspace = true
+description = "Прогулка по миру «сумерки»: ходьба, твёрдые земля и вещи, автобус с открытой дверью"
+
+[dependencies]
+dusk_world = { path = "../dusk_world" }
+home_walk = { path = "../home_walk" }
+avian3d = "0.8"
+serde = { version = "1", features = ["derive"] }
+ron = "0.12"
+bevy = { version = "0.20.1", default-features = false, features = ["std", "3d_bevy_render", "ui_api"] }

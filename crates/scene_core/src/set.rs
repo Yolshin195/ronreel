@@ -38,6 +38,10 @@ pub struct SceneDef {
     /// Разметка для ходьбы: где можно ходить, стены, места, точки.
     #[serde(default)]
     pub nav: Option<crate::nav::NavDef>,
+    /// Готовый мир из `assets/worlds/<имя>` (карта, небо, дымка), поверх
+    /// которого ставятся объекты и актёры сцены. Например, `"dusk"`.
+    #[serde(default)]
+    pub world: Option<String>,
     /// Вид кадра: палитра, свет, постобработка. Пустой — «студийный» по умолчанию.
     #[serde(default)]
     pub look: crate::look::Look,

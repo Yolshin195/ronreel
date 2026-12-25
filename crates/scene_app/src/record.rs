@@ -193,6 +193,7 @@ pub fn record(
     server: Res<AssetServer>,
     fitting: Query<(), With<crate::models::FitTo>>,
     skins: Query<(), With<crate::humanoid::PendingSkin>>,
+    world: Option<Res<dusk_world::WorldReady>>,
 ) {
     let Some(mut rec) = rec else { return };
 
@@ -203,7 +204,8 @@ pub fn record(
         if let Some(ok) = probe {
             rec.probe_pending = false;
             // Модели из библиотеки загружены и подогнаны по размеру.
-            let models_ready = library.loaded(&server) && fitting.is_empty() && skins.is_empty();
+            let models_ready = library.loaded(&server) && fitting.is_empty() && skins.is_empty()
+                && world.as_ref().is_none_or(|w| w.0);
             if ok && models_ready && rec.warm_frames > 10 {
                 rec.ready = true;
                 if let Ok(win) = windows.single() {

@@ -5,6 +5,7 @@
 
 mod actions;
 mod alive;
+mod dusk;
 mod editor;
 mod frame;
 mod gif;
@@ -214,6 +215,7 @@ fn main() {
         None => (None, None, None),
     };
 
+    let world = scene_def.world.clone();
     let mut app = App::new();
     if let Some(shots) = shots {
         app.insert_resource(shots);
@@ -280,6 +282,9 @@ fn main() {
         .add_systems(PostUpdate, sky::follow_camera.before(TransformSystems::Propagate))
         .add_systems(PostUpdate, (shots::take_shots, record::record))
         .add_systems(First, (frame::fit_to_monitor, frame::lock_aspect, frame::letterbox).chain());
+    if let Some(world) = world {
+        app.add_plugins(dusk::DuskPlugin { world });
+    }
     if let Some(live) = live {
         app.insert_resource(live).add_plugins(live::LivePlugin);
         if let Some(inbox) = inbox {
