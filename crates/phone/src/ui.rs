@@ -360,7 +360,7 @@ pub fn show(
     let on_air = cam.mic().is_some();
     let busy = !matches!(cam.film, Phase::Idle) || now < cam.note.1;
     for (mut t, mut bg, mut v) in &mut hud {
-        v.set_if_neq(if quiet.0 && !busy { Visibility::Hidden } else { Visibility::Inherited });
+        v.set_if_neq(if !busy && (quiet.0 || (!cam.at_hand() && !cam.pocket)) { Visibility::Hidden } else { Visibility::Inherited });
         if t.0 != s {
             t.0 = s.clone();
         }
@@ -371,7 +371,7 @@ pub fn show(
         }));
     }
 
-    let shown = cam.finder > 0 && !cam.pocket && (busy || !quiet.0);
+    let shown = cam.finder > 0 && !cam.pocket && (busy || (cam.at_hand() && !quiet.0));
     for (mut v, mut b) in &mut frame {
         v.set_if_neq(if shown { Visibility::Inherited } else { Visibility::Hidden });
         let c = if on_air { Color::srgb(0.95, 0.15, 0.15) } else { Color::srgb(0.93, 0.52, 0.20) };

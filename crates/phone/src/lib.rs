@@ -62,6 +62,8 @@ const PICTURE_LAG: f64 = 0.02;
 const LIMIT: f64 = 600.0;
 /// Дальше этого герой не в кадре «оба», м.
 const NEAR: f32 = 12.0;
+/// Дальше этого экран телефона в углу гаснет, и лишний кадр не рисуется, м.
+const SIGHT: f32 = 25.0;
 /// Дотянуться до телефона на штативе, м.
 const REACH: f32 = 1.8;
 
@@ -279,6 +281,11 @@ impl Camcorder {
 
     fn human(&self) -> Option<&str> {
         self.cast.iter().find(|s| s.human).map(|s| s.name.as_str())
+    }
+
+    /// Нужен ли человеку экран: телефон в руке или стоит неподалёку.
+    fn at_hand(&self) -> bool {
+        !self.pocket && (self.holder.is_some() || self.cast.first().is_none_or(|s| !s.human || s.head.distance(self.eye) < SIGHT))
     }
 
     fn who(&self, name: &str) -> Option<&Seen> {
@@ -943,6 +950,7 @@ fn raise_hand(cam: Res<Camcorder>, time: Res<Time<Real>>, mut hands: Query<&mut 
 /// Снять кадр, если подошло его время.
 fn shoot(
     mut commands: Commands,
+    quiet: Res<Quiet>,
     mut cam: ResMut<Camcorder>,
     time: Res<Time<Real>>,
     options: Res<Options>,
@@ -990,7 +998,7 @@ fn shoot(
             Phase::Countdown { .. } => 0.0,
             _ => 0.08,
         };
-        let wanted = !cam.pocket || matches!(cam.film, Phase::Countdown { .. });
+        let wanted = (cam.at_hand() && cam.finder > 0 && !quiet.0) || matches!(cam.film, Phase::Countdown { .. });
         active = wanted && now - cam.last_frame >= gap;
     }
 
