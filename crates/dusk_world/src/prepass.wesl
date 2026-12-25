@@ -1,7 +1,7 @@
 // Глубина и тени: те же качания вершин, что в dusk.wesl.
 import bevy_pbr::{
     prepass::io::{Vertex, VertexOutput, decompress_vertex},
-    render::{mesh_functions, view_transformations::position_world_to_clip},
+    render::{mesh_functions, skinning, view_transformations::position_world_to_clip},
 };
 import bevy_render::globals::Globals;
 import dusk_world::common::{Dusk, kind_of, sway};
@@ -14,6 +14,9 @@ import dusk_world::common::{Dusk, kind_of, sway};
 fn vertex(v0: Vertex) -> VertexOutput {
     var out: VertexOutput;
     let v = decompress_vertex(v0, v0.instance_index);
+@if(SKINNED)
+    let m = skinning::skin_model(v.joint_indices, v.joint_weights, v0.instance_index);
+@else
     let m = mesh_functions::get_world_from_local(v0.instance_index);
     var p = mesh_functions::mesh_position_local_to_world(m, vec4(v.position, 1.0));
 @if(VERTEX_COLORS)
@@ -24,7 +27,9 @@ fn vertex(v0: Vertex) -> VertexOutput {
     out.unclipped_depth = out.position.z;
     out.position.z = min(out.position.z, 1.0);
 }
-@if(NORMAL_PREPASS_OR_DEFERRED_PREPASS && VERTEX_NORMALS)
+@if(NORMAL_PREPASS_OR_DEFERRED_PREPASS && VERTEX_NORMALS && SKINNED)
+    out.world_normal = skinning::skin_normals(m, v.normal);
+@if(NORMAL_PREPASS_OR_DEFERRED_PREPASS && VERTEX_NORMALS && !SKINNED)
     out.world_normal = mesh_functions::mesh_normal_local_to_world(v.normal, v0.instance_index);
 @if(VERTEX_COLORS)
     out.color = v.color;

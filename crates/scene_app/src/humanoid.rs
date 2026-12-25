@@ -186,6 +186,7 @@ pub fn animate(
     player: Res<Player>,
     mut actors: Query<(&Actor, &mut Transform, &mut Rigged, Option<&Stance>, Option<&ActorMood>), Without<RigJoint>>,
     mut joints: Query<&mut Transform, With<RigJoint>>,
+    speaking: Option<Res<crate::camcorder::Speaking>>,
 ) {
     let t = player.time;
     let steps = player.timeline.steps();
@@ -201,6 +202,9 @@ pub fn animate(
             let s = &steps[i];
             let w = ((t - s.at) / 0.3).min((s.end() - t) / 0.3).clamp(0.0, 1.0);
             pose = pose.blend(&rig::talk(t, i as f32), w);
+        } else if let Some(w) = speaking.as_ref().and_then(|s| s.0.get(&actor.0)).filter(|w| **w > 0.01) {
+            // Говорит живой человек в микрофон: жесты по громкости голоса.
+            pose = pose.blend(&rig::talk(t, 1.0), (w * 1.6).min(1.0));
         }
 
         // Шаг, пока актёр перемещается.

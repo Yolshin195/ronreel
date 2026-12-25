@@ -2415,6 +2415,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "companion"
+version = "0.1.0"
+dependencies = [
+ "avian3d",
+ "bevy",
+ "dusk_walk",
+ "dusk_world",
+ "home_walk",
+ "serde_json",
+]
+
+[[package]]
 name = "concurrent-queue"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5482,13 +5494,18 @@ dependencies = [
 name = "scene_app"
 version = "0.1.0"
 dependencies = [
+ "avian3d",
+ "base64 0.22.1",
  "bevy",
  "bevy_egui",
  "color_quant",
+ "companion",
+ "cpal 0.18.2",
  "dusk_walk",
  "dusk_world",
  "gif",
  "home_walk",
+ "hound",
  "image",
  "phone",
  "rhai",

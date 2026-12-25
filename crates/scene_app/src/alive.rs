@@ -31,6 +31,7 @@ pub fn animate(
     player: Res<Player>,
     actors: Query<(&Actor, &GlobalTransform, &Children)>,
     mut bodies: Query<(&mut Body, &mut Transform)>,
+    speaking: Option<Res<crate::camcorder::Speaking>>,
 ) {
     let t = player.time;
     let steps = player.timeline.steps();
@@ -63,7 +64,10 @@ pub fn animate(
             let talking = player.timeline.active().any(|i| {
                 steps[i].actor == actor.0 && matches!(steps[i].action, Action::Say { .. })
             });
-            let talk = if talking { (t * 8.0).sin().abs() * 0.05 } else { 0.0 };
+            // Со звуком — тем выше, чем громче слово.
+            let loud = speaking.as_ref().and_then(|s| s.0.get(&actor.0).copied());
+            let hop = loud.map(|l| 0.015 + 0.05 * l).unwrap_or(0.05);
+            let talk = if talking { (t * 8.0).sin().abs() * hop } else { 0.0 };
 
             // Парит: медленно вверх-вниз и чуть покачивается.
             let tau = std::f32::consts::TAU;

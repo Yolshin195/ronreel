@@ -211,6 +211,13 @@ pub fn start(ctx: &mut ActionCtx, index: usize, step: &Step, now: f32) {
                 .remove::<(ZoomTween, StepTween, ShotTween)>()
                 .insert(crate::scene::FollowRequest(target));
         }
+        Action::Camcorder { op } => {
+            let (who, op) = (step.actor.clone(), op.clone());
+            ctx.commands.queue(move |w: &mut World| match w.get_resource_mut::<crate::camcorder::Camcorder>() {
+                Some(mut cam) => cam.push(who, op),
+                None => warn!("Camcorder: камера для роликов есть только в живом режиме (--play)"),
+            });
+        }
         Action::WalkTo { .. } | Action::LookAt { .. } => {
             warn!("{}: команду должен был разобрать режиссёр", step.action.name());
         }

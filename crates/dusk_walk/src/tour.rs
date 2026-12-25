@@ -2,7 +2,8 @@
 //! и пишет в журнал, дошёл ли, `@место` — прыжок, `!имя` — кадр в `WALK_OUT`,
 //! `#r` — нажать клавишу, `+5` — подождать столько секунд,
 //! `%x,z` — доехать за рулём, `out` — встать,
-//! `&x,z` — идти к точке в координатах дома, `e` — нажать E, `v` — сменить вид.
+//! `&x,z` — идти к точке в координатах дома, `e` — нажать E, `v` — сменить вид,
+//! `=имя` — кадр на ходу, `*x,y,z,поворот,наклон` — смотреть со стороны (`*` — вернуться).
 
 use avian3d::prelude::{Collisions, RigidBodyDisabled, SpatialQuery, SpatialQueryFilter};
 use home_walk::physics::Layer;
@@ -33,6 +34,10 @@ pub enum Leg {
     /// Нажать E и переключить вид, как клавишами.
     Press,
     View,
+    /// Кадр на ходу.
+    Stride(String),
+    /// Камера со стороны: где, поворот и наклон. `None` — обратно к герою.
+    Watch(Option<[f32; 5]>),
     /// Посмотреть: поворот и наклон, градусы.
     Look(f32, f32),
     /// Нажать клавишу-букву.
@@ -72,6 +77,13 @@ pub fn parse(s: &str) -> Vec<Leg> {
             if let Some(k) = p.strip_prefix('&') {
                 let (a, b) = k.split_once(',')?;
                 return Some(Leg::Near(Vec2::new(a.trim().parse().ok()?, b.trim().parse().ok()?)));
+            }
+            if let Some(k) = p.strip_prefix('=') {
+                return Some(Leg::Stride(k.into()));
+            }
+            if let Some(k) = p.strip_prefix('*') {
+                let v: Vec<f32> = k.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+                return Some(Leg::Watch(v.try_into().ok()));
             }
             let look = p.strip_prefix('^');
             let (a, b) = look.unwrap_or(p).split_once(',')?;
@@ -214,6 +226,25 @@ fn tour(
         Leg::Wait(s) => {
             t.time += time.delta_secs();
             t.time > *s
+        }
+        Leg::Stride(name) => {
+            cam.is_active = true;
+            input.walk = Vec2::Y;
+            t.wait += 1;
+            if t.wait == 14 {
+                commands.spawn(Screenshot::primary_window()).observe(save_to_disk(format!("{}/{name}.png", t.out)));
+            }
+            t.wait > 18
+        }
+        Leg::Watch(v) => {
+            view.fly = v.is_some();
+            if let Some([x, y, z, yaw, pitch]) = v {
+                view.at = Vec3::new(*x, *y, *z);
+                view.gaze = Some((yaw.to_radians(), pitch.to_radians()));
+            } else {
+                view.gaze = None;
+            }
+            true
         }
         Leg::Shot(name) => {
             cam.is_active = true;
@@ -360,7 +391,7 @@ fn tour(
         t.wait = 0;
         t.time = 0.0;
         t.best = f32::MAX;
-        if matches!(leg, Leg::To(_)) || (matches!(leg, Leg::Drive(_)) && !matches!(t.legs.get(t.next), Some(Leg::Drive(_)))) {
+        if matches!(leg, Leg::To(_) | Leg::Stride(_)) || (matches!(leg, Leg::Drive(_)) && !matches!(t.legs.get(t.next), Some(Leg::Drive(_)))) {
             input.walk = Vec2::ZERO;
             input.run = false;
         }
@@ -375,5 +406,6 @@ mod tests {
     fn tour_is_read_in_order() {
         let t = parse("@town; 1,-2 ;^90,-5;!вид;#r;+2.5");
         assert_eq!(t, vec![Leg::Jump("town".into()), Leg::To(Vec2::new(1.0, -2.0)), Leg::Look(90.0, -5.0), Leg::Shot("вид".into()), Leg::Key('r'), Leg::Wait(2.5)]);
+        assert_eq!(parse("e;*1,2,3,4,5;*"), vec![Leg::Press, Leg::Watch(Some([1.0, 2.0, 3.0, 4.0, 5.0])), Leg::Watch(None)]);
     }
 }

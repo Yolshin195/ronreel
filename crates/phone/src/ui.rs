@@ -231,13 +231,13 @@ pub fn tap(
 }
 
 /// T — достать или убрать телефон, C — взять или поставить на штатив,
-/// R — видео, Q — фото, X — другая камера, G — кого снимать, M — как камера
+/// R или B — видео (за рулём только B: R там возвращает на дорогу), Q — фото, X — другая камера, G — кого снимать, M — как камера
 /// двигается, Z — крупность, H — домашний экран.
 pub fn keyboard(keys: Res<ButtonInput<KeyCode>>, allowed: Res<Keys>, mut cam: ResMut<Camcorder>) {
     let Some(me) = cam.human().map(str::to_string) else { return };
     let mine = cam.holder.as_ref() == Some(&me);
     let all = *allowed == Keys::All;
-    let op = if keys.just_pressed(KeyCode::KeyR) {
+    let op = if keys.just_pressed(KeyCode::KeyB) || (all && keys.just_pressed(KeyCode::KeyR)) {
         if matches!(cam.film, Phase::Idle) { CamOp::Start { countdown: None } } else { CamOp::Stop }
     } else if keys.just_pressed(KeyCode::KeyT) {
         if mine && !cam.pocket { CamOp::Pocket } else { CamOp::Take }
@@ -325,17 +325,18 @@ pub fn show(
         let lens = if cam.front { "фронтальная" } else { "основная" };
         format!("\n{hand}X — камера {lens}\nG — кого: {who} · Z — план {} · {moves}P — экран", cam.size.russian())
     };
+    let rec = if *allowed == Keys::All { "R" } else { "B" };
     let mut s = match &cam.film {
-        Phase::Idle => if mine && cam.pocket { setup.trim_start().to_string() } else { format!("R — видео · Q — фото{setup}") },
+        Phase::Idle => if mine && cam.pocket { setup.trim_start().to_string() } else { format!("{rec} — видео{}{setup}", if rec == "R" { " · Q — фото" } else { " · T — телефон" }) },
         Phase::Countdown { left, mic: m, .. } if m.ready() => {
-            format!("Начинаю через {} · {mic} · R — отмена{setup}", left.ceil().max(1.0))
+            format!("Начинаю через {} · {mic} · {rec} — отмена{setup}", left.ceil().max(1.0))
         }
         Phase::Countdown { .. } => {
-            "Жду микрофон: если macOS спрашивает разрешение, нажми «Разрешить» · R — отмена".to_string()
+            format!("Жду микрофон: если macOS спрашивает разрешение, нажми «Разрешить» · {rec} — отмена")
         }
         Phase::Rolling(r) => {
             let t = (now - r.t0) as u32;
-            format!("● ЗАПИСЬ {}:{:02} · {mic} · R — стоп{setup}", t / 60, t % 60)
+            format!("● ЗАПИСЬ {}:{:02} · {mic} · {rec} — стоп{setup}", t / 60, t % 60)
         }
         Phase::Saving(_) => "Собираю ролик, микрофон выключен…".to_string(),
     };

@@ -1,18 +1,22 @@
-//! Телефон на большой карте: кто в кадре, свет и цвет ролика, рука героя.
-//! Сам телефон ничего о карте не знает, здесь их и знакомят.
+//! Телефон на большой карте: кто в кадре, свет и цвет ролика, какие клавиши
+//! свободны. Сам телефон ничего о карте не знает, здесь их и знакомят.
 
+use avian3d::prelude::RigidBodyDisabled;
 use bevy::prelude::*;
-use dusk_walk::view::{walk_body, Body, Limb, View};
+use companion::Companion;
+use dusk_walk::view::View;
 use dusk_walk::WalkReady;
 use home_walk::data::SeatKind;
+use home_walk::home::Spot;
 use home_walk::walk::Seated;
-use phone::{Camcorder, ClipCamera, HoldsPhone, Keys, OnCamera, PhonePlugin, PhoneSet, WorldReady};
+use home_walk::{Player, Walker};
+use phone::{ClipCamera, Keys, OnCamera, PhonePlugin, PhoneSet, WorldReady};
 use std::path::PathBuf;
 
 use crate::walk::Def;
 
 /// Человек за этим компьютером.
-const HUMAN: &str = "aleksey";
+const HUMAN: &str = "player";
 /// Где телефон стоит в начале: перед креслами у костра.
 const SPOT: Vec3 = Vec3::new(0.15, 0.0, 4.35);
 
@@ -21,8 +25,7 @@ pub struct WalkPhonePlugin(pub phone::Options);
 impl Plugin for WalkPhonePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(PhonePlugin(self.0.clone()))
-            .add_systems(Update, (tell, look_like_window).before(PhoneSet))
-            .add_systems(Update, (mark_hero, hold).after(walk_body));
+            .add_systems(Update, (tell, look_like_window, introduce, seat_claude).before(PhoneSet));
     }
 }
 
@@ -54,22 +57,17 @@ pub fn options(assets: &str, voice: Option<String>, mic: Option<String>, speaker
     }
 }
 
-/// Мир готов; какие клавиши телефона свободны; куда повёрнут герой.
+/// Мир готов; какие клавиши телефона свободны.
 fn tell(
     ready: Res<WalkReady>,
     seated: Res<Seated>,
-    cam: Option<Res<Camcorder>>,
-    mut view: ResMut<View>,
+    view: Res<View>,
     mut world: ResMut<WorldReady>,
     mut keys: ResMut<Keys>,
 ) {
     world.0 = ready.0;
     let drives = seated.0.as_ref().is_some_and(|s| s.0.kind == SeatKind::Drive);
     keys.set_if_neq(if drives || view.fly { Keys::Few } else { Keys::All });
-    let face = cam.is_some_and(|c| c.human_films());
-    if view.face != face {
-        view.face = face;
-    }
 }
 
 /// Ролик того же цвета, что окно.
@@ -79,22 +77,32 @@ fn look_like_window(mut commands: Commands, def: Res<Def>, new: Query<Entity, Ad
     }
 }
 
-fn mark_hero(mut commands: Commands, new: Query<Entity, Added<Body>>) {
-    for e in &new {
-        commands.entity(e).insert(OnCamera { name: HUMAN.into(), human: true, head: Vec3::new(0.0, 1.73, 0.0) });
+/// Все персонажи карты — в кадре.
+fn introduce(mut commands: Commands, new: Query<(Entity, &Name, Has<Player>), Added<Walker>>) {
+    for (e, name, human) in &new {
+        commands.entity(e).insert(OnCamera { name: name.to_string(), human });
     }
 }
 
-/// Рука с телефоном: поверх шага и посадки.
-fn hold(hands: Query<(&HoldsPhone, &Children)>, mut limbs: Query<(&Limb, &mut Transform)>) {
-    for (h, children) in hands.iter().filter(|h| h.0.up > 0.0) {
-        for c in children.iter() {
-            let Ok((l, mut t)) = limbs.get_mut(c) else { continue };
-            // правая рука: её шаг с левой ноги, поэтому сторона −1
-            if l.arm && l.side < 0.0 {
-                let reach = if h.front { 1.85 } else { 1.45 };
-                t.rotation = t.rotation.slerp(Quat::from_rotation_x(reach), h.up);
-            }
-        }
+/// С готовыми репликами (`--lines`) Claude ждёт в правом кресле.
+fn seat_claude(
+    mut commands: Commands,
+    options: Res<phone::Options>,
+    ready: Res<WalkReady>,
+    seats: Query<(&Spot, &ChildOf)>,
+    mut claude: Query<(Entity, &mut Walker), With<Companion>>,
+    mut done: Local<bool>,
+) {
+    if *done || options.script.is_none() || !ready.0 {
+        return;
     }
+    let chair = seats.iter().find_map(|(s, p)| match s {
+        Spot::Seat(s) if s.key == "chair_right" => Some((s.clone(), p.parent())),
+        _ => None,
+    });
+    let (Some(chair), Ok((e, mut w))) = (chair, claude.single_mut()) else { return };
+    *done = true;
+    w.yaw = chair.0.yaw.to_radians();
+    w.seat = Some(chair);
+    commands.entity(e).insert(RigidBodyDisabled);
 }

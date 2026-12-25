@@ -9,8 +9,9 @@
 //!   сведение; `voice.rs` — голос Claude; `script.rs` — готовые реплики;
 //! - `tools.rs` — те же команды для MCP-сервера.
 //!
-//! О мире телефон знает мало: снимает тех, на ком метка [`OnCamera`], и ждёт
-//! [`WorldReady`]. Им самим он пишет [`Voice`] (рот) и [`HoldsPhone`] (рука).
+//! О мире телефон знает мало: снимает персонажей ([`Walker`]) с меткой
+//! [`OnCamera`] и ждёт [`WorldReady`]. Им он пишет в [`Acting`]: громкость
+//! речи и поднятую с телефоном руку.
 //!
 //! Снимает вторая камера Bevy в текстуру: окно человека остаётся его
 //! собственным видом, служебных надписей в ролике нет. Часы одни —
@@ -35,7 +36,9 @@ use bevy::prelude::*;
 use bevy::render::render_resource::TextureFormat;
 use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
 use bevy::time::Real;
-use home_walk::{Layer, PlayerInput};
+use home_walk::figure::{Acting, OWN_BODY};
+use home_walk::player::{EYE, FLOAT};
+use home_walk::{Layer, Walker};
 use serde_json::{json, Value};
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -62,42 +65,27 @@ const NEAR: f32 = 12.0;
 /// Дотянуться до телефона на штативе, м.
 const REACH: f32 = 1.8;
 
-/// Слой тела героя, когда человек смотрит его глазами: окно тела не видит,
-/// а телефон видит.
-pub const BODY_LAYER: usize = 5;
+/// Голова стоящего над землёй, м. У сидящего она там, где глаза места.
+const HEAD: f32 = 1.47;
 
-/// Кого снимает телефон. Метка на корне персонажа: он стоит на ногах,
-/// перёд — локальное −Z.
+/// Кого снимает телефон: метка на персонаже.
 #[derive(Component, Debug, Clone)]
 pub struct OnCamera {
     pub name: String,
     /// Им управляет человек за этим компьютером.
     pub human: bool,
-    /// Голова относительно корня.
-    pub head: Vec3,
-}
-
-/// Насколько громко персонаж сейчас говорит, 0..1: рот, свет фонаря, жесты.
-#[derive(Component, Default, Debug, Clone, Copy, PartialEq)]
-pub struct Voice(pub f32);
-
-/// Рука с телефоном: насколько поднята, 0..1, и снимает ли он сам себя.
-#[derive(Component, Default, Debug, Clone, Copy, PartialEq)]
-pub struct HoldsPhone {
-    pub up: f32,
-    pub front: bool,
 }
 
 /// Мир загружен, можно снимать.
 #[derive(Resource, Default)]
 pub struct WorldReady(pub bool);
 
-/// Клавиши сейчас нужны другому: `C` в облёте, всё у руля.
+/// Клавиши сейчас нужны другому: `C` в облёте, `R` у руля.
 #[derive(Resource, Default, Clone, Copy, PartialEq, Eq)]
 pub enum Keys {
     #[default]
     All,
-    /// Только запись и «достать».
+    /// Только видео (`B`) и «достать» (`T`).
     Few,
 }
 
@@ -189,7 +177,8 @@ struct Seen {
     name: String,
     human: bool,
     head: Vec3,
-    /// Куда повёрнут, по земле.
+    /// Куда смотрит, и то же по земле.
+    gaze: Vec3,
     dir: Vec3,
 }
 
@@ -263,12 +252,6 @@ impl Camcorder {
     /// Прислать текущий кадр.
     pub fn picture(&mut self, reply: Sender<Result<Value, String>>) {
         self.photos.push(reply);
-    }
-
-    /// Держит ли человек телефон перед собой и снимает от себя: тогда герой
-    /// поворачивается туда, куда смотрит окно.
-    pub fn human_films(&self) -> bool {
-        !self.pocket && !self.front && self.holder.is_some() && self.holder.as_deref() == self.human()
     }
 
     fn human(&self) -> Option<&str> {
@@ -363,7 +346,7 @@ impl Plugin for PhonePlugin {
             .add_systems(
                 Update,
                 (
-                    (meet, look_around, find_ground, ui::keyboard, ui::tap, ui::resize, tools::inbox).chain(),
+                    (look_around, find_ground, ui::keyboard, ui::tap, ui::resize, tools::inbox).chain(),
                     (operate, listen, speak, roll, aim_camera, raise_hand, shoot, keep_photos).chain(),
                     (model::show, ui::show, ui::subtitle).chain(),
                 )
@@ -399,7 +382,7 @@ fn setup(
             Camera { order: -10, ..default() },
             RenderTarget::Image(ImageRenderTarget::from(image.clone())),
             Projection::from(PerspectiveProjection { near: 0.05, ..default() }),
-            RenderLayers::from_layers(&[0, BODY_LAYER]),
+            RenderLayers::from_layers(&[0, OWN_BODY]),
             Transform::from_translation(eye),
         ))
         .id();
@@ -447,24 +430,18 @@ fn setup(
     });
 }
 
-/// Новому герою — рот и рука.
-fn meet(mut commands: Commands, new: Query<Entity, Added<OnCamera>>) {
-    for e in &new {
-        commands.entity(e).insert((Voice::default(), HoldsPhone::default()));
-    }
-}
-
 /// Кто где стоит в этом кадре.
-fn look_around(mut cam: ResMut<Camcorder>, actors: Query<(Entity, &OnCamera, &GlobalTransform)>) {
+fn look_around(mut cam: ResMut<Camcorder>, actors: Query<(Entity, &OnCamera, &Walker, &Transform)>) {
     cam.cast.clear();
-    for (entity, a, t) in &actors {
-        let f = t.rotation() * Vec3::NEG_Z;
+    for (entity, a, w, t) in &actors {
+        let up = if w.seat.is_some() { EYE } else { HEAD - FLOAT };
         cam.cast.push(Seen {
             entity,
             name: a.name.clone(),
             human: a.human,
-            head: t.transform_point(a.head),
-            dir: f.with_y(0.0).normalize_or(Vec3::NEG_Z),
+            head: t.translation + Vec3::Y * up,
+            gaze: Quat::from_euler(EulerRot::YXZ, w.yaw, w.pitch, 0.0) * Vec3::NEG_Z,
+            dir: Quat::from_rotation_y(w.yaw) * Vec3::NEG_Z,
         });
     }
     cam.cast.sort_by(|a, b| b.human.cmp(&a.human).then(a.name.cmp(&b.name)));
@@ -498,7 +475,7 @@ fn find_ground(mut cam: ResMut<Camcorder>, ready: Res<WorldReady>, options: Res<
 }
 
 /// Выполнить пришедшие команды.
-fn operate(mut cam: ResMut<Camcorder>, options: Res<Options>, time: Res<Time<Real>>, input: Res<PlayerInput>, space: SpatialQuery) {
+fn operate(mut cam: ResMut<Camcorder>, options: Res<Options>, time: Res<Time<Real>>, space: SpatialQuery) {
     let now = time.elapsed_secs_f64();
     for (who, op) in std::mem::take(&mut cam.inbox) {
         cam.error = None;
@@ -554,9 +531,7 @@ fn operate(mut cam: ResMut<Camcorder>, options: Res<Options>, time: Res<Time<Rea
             CamOp::Place => match cam.who(&who).filter(|_| mine) {
                 None => Err("сначала возьми телефон".into()),
                 Some(s) => {
-                    // Человек ставит туда, куда смотрит, остальные — перед собой.
-                    let dir = if s.human { Quat::from_rotation_y(input.yaw) * Vec3::NEG_Z } else { s.dir };
-                    let head = s.head;
+                    let (dir, head) = (s.dir, s.head);
                     let filter = SpatialQueryFilter::from_mask(SOLID);
                     // Не за стену: до неё останется ладонь.
                     let free = Dir3::new(dir)
@@ -692,7 +667,7 @@ fn stamp() -> String {
 }
 
 /// Уровень микрофона и слышно ли человека.
-fn listen(mut cam: ResMut<Camcorder>, time: Res<Time<Real>>, mut voices: Query<(&OnCamera, &mut Voice)>) {
+fn listen(mut cam: ResMut<Camcorder>, time: Res<Time<Real>>, mut voices: Query<(&OnCamera, &mut Acting)>) {
     let dt = time.delta_secs();
     let now = time.elapsed_secs_f64();
     let level = match &cam.film {
@@ -708,13 +683,13 @@ fn listen(mut cam: ResMut<Camcorder>, time: Res<Time<Real>>, mut voices: Query<(
     cam.human_voice = voice;
     let target = if voice { 0.35 + 0.65 * sound::loudness(level) } else { 0.0 };
     for (_, mut w) in voices.iter_mut().filter(|v| v.0.human) {
-        let next = w.0 + (target - w.0) * (dt * if voice { 9.0 } else { 4.0 }).min(1.0);
-        w.set_if_neq(Voice(if next < 0.01 { 0.0 } else { next }));
+        let next = w.voice + (target - w.voice) * (dt * if voice { 9.0 } else { 4.0 }).min(1.0);
+        w.voice = if next < 0.01 { 0.0 } else { next };
     }
 }
 
 /// Реплики Claude: дождаться паузы, начать вовремя, двигать рот.
-fn speak(mut cam: ResMut<Camcorder>, options: Res<Options>, time: Res<Time<Real>>, mut voices: Query<(&OnCamera, &mut Voice)>) {
+fn speak(mut cam: ResMut<Camcorder>, options: Res<Options>, time: Res<Time<Real>>, mut voices: Query<(&OnCamera, &mut Acting)>) {
     let (now, dt) = (time.elapsed_secs_f64(), time.delta_secs());
     cam.playing.retain(|p| now - p.since < p.seconds);
     let (voice, talks) = (cam.human_voice, !cam.playing.is_empty());
@@ -757,7 +732,7 @@ fn speak(mut cam: ResMut<Camcorder>, options: Res<Options>, time: Res<Time<Real>
             let t = (now - p.since + PICTURE_LAG) as f32;
             p.line.clip.as_ref().map_or(0.4 + 0.3 * (t * 11.0).sin(), |c| c.level_at(t))
         });
-        v.set_if_neq(Voice(level));
+        v.voice = level;
     }
 }
 
@@ -839,7 +814,6 @@ fn roll(
 fn aim_camera(
     mut cam: ResMut<Camcorder>,
     time: Res<Time<Real>>,
-    input: Res<PlayerInput>,
     space: SpatialQuery,
     mut clip: Query<(&mut Transform, &mut Projection, Option<&mut bevy::post_process::dof::DepthOfField>), With<ClipCamera>>,
 ) {
@@ -868,8 +842,7 @@ fn aim_camera(
     let mut view = None;
     let mut framing = None;
     if let Some(h) = &holder {
-        let gaze = if h.human { Quat::from_euler(EulerRot::YXZ, input.yaw, input.pitch, 0.0) * Vec3::NEG_Z } else { h.dir };
-        let flat = if cam.front { h.dir } else { gaze.with_y(0.0).normalize_or(h.dir) };
+        let flat = h.dir;
         let right = Vec3::new(-flat.z, 0.0, flat.x);
         let hand = if cam.front { flat * 0.66 + right * 0.24 + Vec3::Y * 0.05 } else { flat * 0.58 + right * 0.2 - Vec3::Y * 0.1 };
         cam.hand = cam.hand.lerp(hand, ease(10.0));
@@ -881,7 +854,7 @@ fn aim_camera(
             };
             framing = rules::selfie(t3(cam.eye), t3(h.head), &others, cam.size, aspect);
         } else if h.human || heads.is_empty() {
-            view = Some(gaze);
+            view = Some(h.gaze);
         }
     } else if cam.mode == CamMode::Fly {
         let subject = match &cam.aim {
@@ -932,14 +905,16 @@ fn aim_camera(
 }
 
 /// Рука с телефоном поднимается и опускается плавно.
-fn raise_hand(cam: Res<Camcorder>, time: Res<Time<Real>>, mut hands: Query<&mut HoldsPhone>) {
+fn raise_hand(cam: Res<Camcorder>, time: Res<Time<Real>>, mut hands: Query<&mut Acting>) {
     let k = (time.delta_secs() * 7.0).min(1.0);
     for s in &cam.cast {
         let Ok(mut h) = hands.get_mut(s.entity) else { continue };
         let holds = cam.holder.as_ref() == Some(&s.name) && !cam.pocket;
-        let up = h.up + (holds as i32 as f32 - h.up) * k;
-        let front = if holds { cam.front } else { h.front };
-        h.set_if_neq(HoldsPhone { up: if up < 0.01 { 0.0 } else { up }, front });
+        let up = h.phone + (holds as i32 as f32 - h.phone) * k;
+        h.phone = if up < 0.01 { 0.0 } else { up };
+        if holds {
+            h.selfie = cam.front;
+        }
     }
 }
 

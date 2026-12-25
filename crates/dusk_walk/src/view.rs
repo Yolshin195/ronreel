@@ -6,9 +6,10 @@ use avian3d::prelude::*;
 use bevy::input::mouse::MouseWheel;
 use bevy::prelude::*;
 use dusk_world::{DuskAssets, Piece};
+use home_walk::figure::{Figure, FirstPerson};
 use home_walk::home::Home;
 use home_walk::physics::Layer;
-use home_walk::player::{EYE, FLOAT};
+use home_walk::player::EYE;
 use home_walk::walk::{Eyes, Seated};
 use home_walk::{Player, PlayerInput};
 
@@ -29,39 +30,30 @@ pub struct View {
     pub back: f32,
     /// Куда долетела свободная камера.
     pub at: Vec3,
+    /// Куда смотрит камера в облёте, если не туда, куда герой.
+    pub gaze: Option<(f32, f32)>,
     pub now: f32,
 }
 
 impl Default for View {
     fn default() -> Self {
-        Self { photo: 1.0, leaving: false, third: true, fly: false, chase: None, back: 3.4, at: Vec3::ZERO, now: 0.0 }
+        Self { photo: 1.0, leaving: false, third: true, fly: false, chase: None, back: 3.4, at: Vec3::ZERO, gaze: None, now: 0.0 }
     }
 }
+
+/// Модель героя.
+pub const HERO: &str = "people/hero.glb";
 
 /// Камера, которой рисуется прогулка.
 #[derive(Component)]
 pub struct WalkCamera;
-
-/// Тело: ноги и руки качаются по шагам.
-#[derive(Component, Default)]
-struct Body {
-    phase: f32,
-    speed: f32,
-    yaw: f32,
-}
-
-#[derive(Component)]
-struct Limb {
-    side: f32,
-    swing: f32,
-}
 
 pub struct ViewPlugin;
 
 impl Plugin for ViewPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<View>()
-            .add_systems(Update, (spawn_body, walk_body, swap_traveller).chain())
+            .add_systems(Update, (spawn_body, swap_traveller))
             // после того, как home_walk прочёл клавиши в Update
             .add_systems(PostUpdate, (keys, fly, place_camera).chain().before(TransformSystems::Propagate));
     }
@@ -112,65 +104,23 @@ fn fly(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, mut view: ResMut<View>,
     let up = keys.pressed(KeyCode::Space) as i32 - keys.pressed(KeyCode::KeyC) as i32;
     let speed = if input.run { 60.0 } else { 14.0 };
     let d = rot * Vec3::new(input.walk.x, 0.0, -input.walk.y) + Vec3::Y * up as f32;
+    if view.gaze.is_some() {
+        return; // смотрим со стороны, герой живёт как жил
+    }
     view.at += d * speed * time.delta_secs();
     input.walk = Vec2::ZERO;
     input.jump = false;
 }
 
-fn spawn_body(
-    mut commands: Commands,
-    assets: Option<Res<DuskAssets>>,
-    player: Query<Entity, With<Player>>,
-    body: Query<(), With<Body>>,
-) {
-    let (Some(a), Ok(player)) = (assets, player.single()) else { return };
-    if !body.is_empty() {
-        return;
-    }
-    let part = |name: &str| (Mesh3d(a.piece(name)), MeshMaterial3d(a.material.clone()));
-    let root = commands.spawn((Name::new("тело"), Body::default(), Transform::from_xyz(0.0, -FLOAT, 0.0), Visibility::default(), ChildOf(player))).id();
-    commands.spawn((part("hero_body"), Transform::default(), ChildOf(root)));
-    for s in [-1.0, 1.0] {
-        commands.spawn((part("hero_leg"), Limb { side: s, swing: 0.62 }, Transform::from_xyz(s * 0.115, 0.86, 0.0), ChildOf(root)));
-        commands.spawn((
-            part("hero_arm"),
-            Limb { side: -s, swing: 0.45 },
-            Transform::from_xyz(s * 0.27, 1.44, 0.0),
-            ChildOf(root),
-        ));
-    }
-}
-
-fn walk_body(
-    time: Res<Time>,
-    input: Res<PlayerInput>,
-    player: Query<&LinearVelocity, With<Player>>,
-    mut body: Query<(&mut Body, &mut Transform), Without<Limb>>,
-    mut limbs: Query<(&Limb, &mut Transform), Without<Body>>,
-) {
-    let (Ok(v), Ok((mut b, mut t))) = (player.single(), body.single_mut()) else { return };
-    let dt = time.delta_secs();
-    let flat = Vec2::new(v.x, v.z);
-    let speed = flat.length();
-    b.speed += (speed - b.speed) * (1.0 - (-dt * 10.0).exp());
-    b.phase += b.speed * dt * 2.9;
-    if speed > 0.3 {
-        let goal = (-flat.x).atan2(-flat.y);
-        let d = (goal - b.yaw + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
-        b.yaw += d * (1.0 - (-dt * 12.0).exp());
-    } else if b.phase == 0.0 {
-        b.yaw = input.yaw;
-    }
-    let k = (b.speed / 2.6).clamp(0.0, 1.35);
-    t.rotation = Quat::from_rotation_y(b.yaw) * Quat::from_rotation_x(-0.06 * k);
-    t.translation.y = -FLOAT + (b.phase.sin().abs() - 0.5) * 0.045 * k;
-    for (l, mut t) in &mut limbs {
-        t.rotation = Quat::from_rotation_x(b.phase.sin() * l.side * l.swing * k);
+/// Телу героя — модель. Он такой же персонаж, как остальные.
+fn spawn_body(mut commands: Commands, assets: Option<Res<DuskAssets>>, player: Query<Entity, (With<Player>, Without<Figure>)>) {
+    if let (Some(_), Ok(player)) = (assets, player.single()) {
+        commands.entity(player).insert(Figure(HERO.into()));
     }
 }
 
 /// На кадре заставки стоит сам путник с картинки, дальше вместо него — герой.
-fn swap_traveller(view: Res<View>, mut still: Query<(&Piece, &mut Visibility), Without<Body>>) {
+fn swap_traveller(view: Res<View>, mut still: Query<(&Piece, &mut Visibility)>) {
     for (p, mut v) in &mut still {
         if p.0 == "traveller" {
             v.set_if_neq(if view.photo == 1.0 { Visibility::Inherited } else { Visibility::Hidden });
@@ -189,7 +139,8 @@ fn place_camera(
     homes: Query<(&Home, &GlobalTransform)>,
     eyes: Query<&Transform, (With<Eyes>, Without<WalkCamera>)>,
     player: Query<&Transform, (With<Player>, Without<WalkCamera>, Without<Eyes>)>,
-    mut body: Query<&mut Visibility, With<Body>>,
+    mut commands: Commands,
+    hero: Query<(Entity, Has<FirstPerson>), With<Player>>,
     mut cam: Query<(&mut Transform, &mut Projection), With<WalkCamera>>,
     mut view: ResMut<View>,
     (driving, cars): (Res<Driving>, Query<(&Transform, &Vehicle), (Without<WalkCamera>, Without<Eyes>, Without<Player>)>),
@@ -198,14 +149,13 @@ fn place_camera(
     let dt = time.delta_secs();
     let rot = Quat::from_euler(EulerRot::YXZ, input.yaw, input.pitch, 0.0);
     let mut fov = 60f32;
+    let own;
     let car = driving.car.and_then(|c| cars.get(c).ok());
     if car.is_none() || !view.third || view.fly {
         view.chase = None;
     }
     if let Some((at, v)) = car.filter(|_| !view.fly) {
-        if let Ok(mut b) = body.single_mut() {
-            b.set_if_neq(Visibility::Hidden);
-        }
+        own = true;
         if view.third {
             // сзади: камера догоняет дом мягко, чужие стены и деревья её не закрывают
             let k = view.back / 3.4;
@@ -228,10 +178,9 @@ fn place_camera(
             *t = cab_view(v, at, driving.look - Vec2::Y * 0.12);
         }
     } else if view.fly {
+        let rot = view.gaze.map(|(y, p)| Quat::from_euler(EulerRot::YXZ, y, p, 0.0)).unwrap_or(rot);
         *t = Transform::from_translation(view.at).with_rotation(rot);
-        if let Ok(mut v) = body.single_mut() {
-            *v = Visibility::Inherited;
-        }
+        own = false;
     } else {
         // в доме тесно: там всегда глазами
         let inside = seated.0.is_some() || homes.iter().any(|(h, gt)| in_home(h, gt, eyes.translation));
@@ -255,9 +204,7 @@ fn place_camera(
         let eye = eyes.translation.lerp(head, k.min(0.2) * 5.0);
         t.translation = eye + side * k + rot * Vec3::Z * view.now + Vec3::Y * 0.12 * k;
         t.rotation = if seated.0.is_some() { eyes.rotation } else { rot };
-        if let Ok(mut v) = body.single_mut() {
-            v.set_if_neq(if view.now < 0.7 || view.photo == 1.0 { Visibility::Hidden } else { Visibility::Inherited });
-        }
+        own = view.now < 0.7 || view.photo == 1.0;
         // кадр заставки и мягкий уход из него
         if let Some(w) = &walk
             && view.photo > 0.0
@@ -273,6 +220,15 @@ fn place_camera(
             fov = fov + (f - fov) * k;
         }
     }
+    if let Ok((e, now)) = hero.single()
+        && now != own
+    {
+        if own {
+            commands.entity(e).insert(FirstPerson);
+        } else {
+            commands.entity(e).remove::<FirstPerson>();
+        }
+    }
     if let Projection::Perspective(p) = proj.as_mut()
         && (p.fov - fov.to_radians()).abs() > 1e-4
     {
@@ -281,7 +237,7 @@ fn place_camera(
 }
 
 /// Внутри ли точка коробки салона: по полу и крыше из столкновений дома.
-fn in_home(h: &Home, gt: &GlobalTransform, p: Vec3) -> bool {
+pub fn in_home(h: &Home, gt: &GlobalTransform, p: Vec3) -> bool {
     let q = gt.affine().inverse().transform_point3(p);
     let (mut lo, mut hi) = (Vec3::MAX, Vec3::MIN);
     for (c, s) in &h.0.colliders {

@@ -39,7 +39,7 @@ pub fn run(assets: String, def: SceneDef, start: Option<String>, phone: phone::O
     .insert_resource(GlobalAmbientLight { brightness: def.ambient, ..default() })
     .insert_resource(crate::look::shadow_map())
     .insert_resource(StateFont(FONT.into()))
-    .insert_resource(View { third: std::env::var("WALK_FIRST").is_err(), body_layer: phone::BODY_LAYER, ..default() })
+    .insert_resource(View { third: std::env::var("WALK_FIRST").is_err(), ..default() })
     .insert_resource(Def(def))
     .add_plugins((
         HomePhysicsPlugin,
@@ -48,6 +48,7 @@ pub fn run(assets: String, def: SceneDef, start: Option<String>, phone: phone::O
         WalkPlugin,
         DuskWorldPlugin { root: format!("worlds/{world}") },
         DuskWalkPlugin { root: format!("worlds/{world}"), start },
+        companion::CompanionPlugin,
     ))
     .add_plugins(crate::walk_phone::WalkPhonePlugin(phone))
     .add_systems(Startup, light_and_camera);

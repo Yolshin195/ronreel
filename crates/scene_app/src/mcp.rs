@@ -5,6 +5,7 @@
 //!
 //! Подключить к Claude Code: `claude mcp add --transport http ronreel http://127.0.0.1:8765/mcp`.
 
+use scene_core::camcorder::{CamMode, CamOp, ShotSize};
 use scene_core::{Action, GestureKind, Mood};
 use serde_json::{json, Value};
 use std::sync::mpsc::{channel, Sender};
@@ -28,6 +29,60 @@ impl Bridge {
 
     pub fn act(&self, actor: &str, action: Action) -> Result<Value, String> {
         self.call(Cmd::Do { actor: actor.to_string(), action })
+    }
+
+    /// Реплика. Голос готовим здесь, в потоке запроса: игра не ждёт.
+    /// `pronounce` — что произнести, если пишется иначе («Клод»).
+    pub fn say(
+        &self,
+        actor: &str,
+        text: &str,
+        pronounce: Option<&str>,
+        seconds: Option<f32>,
+        after_pause: bool,
+    ) -> Result<Value, String> {
+        let clip = crate::camcorder::voice::for_actor(actor, pronounce.unwrap_or(text));
+        let (clip, trouble) = match clip {
+            Ok(c) => (c.map(std::sync::Arc::new), None),
+            Err(e) => (None, Some(e)), // без голоса реплика всё равно появится
+        };
+        let mut v = self.call(Cmd::Say { actor: actor.into(), text: text.into(), seconds, clip, after_pause })?;
+        if let Some(e) = trouble {
+            v["voice_error"] = json!(e);
+        }
+        Ok(v)
+    }
+
+    /// Кадр, который сейчас видит камера для роликов.
+    pub fn photo(&self) -> Result<Value, String> {
+        let (reply, rx) = channel();
+        self.tx.send(Request { cmd: Cmd::Photo, reply }).map_err(|_| "игра закрыта".to_string())?;
+        rx.recv_timeout(Duration::from_secs(30)).map_err(|_| "кадр не пришёл".to_string())?
+    }
+
+    fn film(&self) -> Result<Value, String> {
+        Ok(self.state()?["clip_camera"].take())
+    }
+
+    /// Начать или закончить запись и дождаться, чем это кончилось: ролик
+    /// начинается после отсчёта, а файл готов не сразу.
+    pub fn record(&self, op: CamOp, limit: f32) -> Result<Value, String> {
+        let stop = op == CamOp::Stop;
+        self.act("camera", Action::Camcorder { op })?;
+        let start = Instant::now();
+        loop {
+            std::thread::sleep(Duration::from_millis(100));
+            let st = self.film()?;
+            if let Some(e) = st["error"].as_str() {
+                return Err(e.to_string());
+            }
+            let phase = st["phase"].as_str().unwrap_or("");
+            let ready = if stop { phase == "idle" } else { phase == "recording" };
+            // Команда доходит за кадр-другой: сразу «idle» — ещё старое.
+            if (ready && start.elapsed().as_millis() > 250) || start.elapsed().as_secs_f32() > limit {
+                return Ok(st);
+            }
+        }
     }
 
     pub fn state(&self) -> Result<Value, String> {
@@ -75,7 +130,6 @@ pub fn tool_action(name: &str, a: &Value) -> Result<(String, Action), String> {
         }
         "sit" => (actor()?, Action::Sit { seat: s("seat").ok_or("нужно seat")? }),
         "stand_up" => (actor()?, Action::Stand),
-        "say" => (actor()?, Action::Say { text: s("text").ok_or("нужно text")?, duration: f("seconds") }),
         "gesture" => {
             let n = s("name").ok_or("нужно name")?;
             let g = GestureKind::parse(&n).ok_or(format!("нет жеста «{n}»"))?;
@@ -108,6 +162,10 @@ pub fn tool_action(name: &str, a: &Value) -> Result<(String, Action), String> {
             };
             ("camera".into(), action)
         }
+        "cam_take" => (actor()?, Action::Camcorder { op: CamOp::Take }),
+        "cam_place" => (actor()?, Action::Camcorder { op: CamOp::Place { at: s("at") } }),
+        "cam_hint" => ("camera".into(), Action::Camcorder { op: CamOp::Hint { text: s("text").unwrap_or_default() } }),
+        "cam_view" => ("camera".into(), Action::Camcorder { op: CamOp::View { name: s("view").ok_or("нужно view")? } }),
         _ => return Err(format!("нет инструмента «{name}»")),
     })
 }
@@ -124,7 +182,11 @@ fn tools() -> Value {
              json!({"actor": actor, "to": {"type": "string", "description": "Point/seat/character name, e.g. \"campfire\", \"door_outside\", \"desk_chair\", \"aleksey\""}, "x": {"type": "number"}, "z": {"type": "number"}}), &["actor"]),
         tool("sit", "Walk to a seat and sit down (campfire benches, desk chair, driver seat, sofa...). Stands up first if sitting elsewhere.", json!({"actor": actor, "seat": {"type": "string"}}), &["actor", "seat"]),
         tool("stand_up", "Stand up from the current seat.", json!({"actor": actor}), &["actor"]),
-        tool("say", "Show a speech bubble over the character. Duration defaults to 3 s.", json!({"actor": actor, "text": {"type": "string"}, "seconds": {"type": "number"}}), &["actor", "text"]),
+        tool("say", "Speak a line: speech bubble, and for every character except the human's own also a real voice (text-to-speech) that is heard in the headphones and recorded into the clip with subtitles. Keep lines short, 1-2 sentences, in Russian. Making the voice takes a second or two, so prepare lines ahead: with after_pause=true the line waits until the human has spoken and gone quiet. You do not hear the human's words.",
+             json!({"actor": actor, "text": {"type": "string"},
+                    "pronounce": {"type": "string", "description": "What the voice should read if it differs from the text, e.g. foreign names in Cyrillic: \"Клод\""},
+                    "after_pause": {"type": "boolean", "description": "While recording: wait for the human to finish talking"},
+                    "seconds": {"type": "number", "description": "Bubble duration when there is no voice (default 3)"}}), &["actor", "text"]),
         tool("gesture", "Play a gesture: Wave, Shrug, Nod, Point, Celebrate, Think, PushAside, Stretch.", json!({"actor": actor, "name": {"type": "string"}, "seconds": {"type": "number"}}), &["actor", "name"]),
         tool("set_mood", "Set mood: Neutral, Happy, Sad, Thinking, Surprised, Angry (posture for people, glow color for the cube).", json!({"actor": actor, "mood": {"type": "string"}}), &["actor", "mood"]),
         tool("look_at", "Turn the character to face another character, a point or a seat.", json!({"actor": actor, "target": {"type": "string"}}), &["actor", "target"]),
@@ -134,9 +196,20 @@ fn tools() -> Value {
              json!({"mode": {"type": "string", "enum": ["follow", "view", "shot"]}, "actor": actor, "view": {"type": "string"},
                     "target": {"type": "array", "items": {"type": "number"}}, "direction": {"type": "array", "items": {"type": "number"}},
                     "distance": {"type": "number"}, "fov": {"type": "number"}, "seconds": {"type": "number"}}), &["mode"]),
+        tool("cam_take", "The clip camera is an object in the world that films a vertical 9:16 clip. Walk a character to it and pick it up: then it moves with that character.", json!({"actor": actor}), &["actor"]),
+        tool("cam_place", "Put the held camera on its tripod, here or after walking to a point, seat or \"x, z\".", json!({"actor": actor, "at": {"type": "string"}}), &["actor"]),
+        tool("cam_aim", "Choose the shot. Every field is optional. target: a character, \"both\" (everyone in frame), a point, or \"x, y, z\". mode: still (fixed), track (on the tripod, turns after the target), fly (floats in front of the target and follows). size: close, medium, wide. Moves are smooth; fine to call while recording. Check the result with cam_photo.",
+             json!({"target": {"type": "string"}, "mode": {"type": "string", "enum": CamMode::NAMES}, "size": {"type": "string", "enum": ShotSize::NAMES}}), &[]),
+        tool("cam_view", "Hard cut: jump the clip camera to a named view of the scene (see views in get_state) and hold still.", json!({"view": {"type": "string"}}), &["view"]),
+        tool("cam_hint", "Show the human a prompt in their window: what to say next. It is not in the clip. Empty text removes it.", json!({"text": {"type": "string"}}), &["text"]),
+        tool("cam_photo", "See through the clip camera: returns the current picture. Use it to check framing before and during recording.", json!({}), &[]),
+        tool("rec_start", "Turn on the human's microphone, count down, start recording. Returns when recording has started. Only start when the human asked for it: it records their voice.",
+             json!({"countdown": {"type": "number", "description": "Seconds, default 3"}}), &[]),
+        tool("rec_stop", "Stop recording, turn the microphone off, build the MP4. Returns the file path in last_clip.", json!({}), &[]),
+        tool("rec_status", "Clip camera status: phase, seconds, microphone, whether the human is speaking right now, position, aim, last clip.", json!({}), &[]),
         tool("wait", "Wait some seconds (max 30) — for timing between characters.", json!({"seconds": {"type": "number"}}), &["seconds"]),
         tool("wait_idle", "Wait until a character (or everyone) finishes queued actions (max 60 s).", json!({"actor": actor}), &[]),
-        tool("run_script", "Run a Rhai script that stages a scene with the same commands: walk(a, to), sit(a, seat), stand(a), say(a, text[, secs]), gesture(a, name), mood(a, name), look_at(a, target), turn(a, yaw), cut(view), follow(a), shot([x,y,z], [dx,dy,dz], dist, secs), wait(secs), wait_idle(a), wait_all(), state(), print(x). Commands of one character queue; use wait/wait_idle to sync characters. Returns output when done or after wait_seconds (default 25) with an id to poll.",
+        tool("run_script", "Run a Rhai script that stages a scene with the same commands: walk(a, to), sit(a, seat), stand(a), say(a, text[, secs]), say_after(a, text) (waits for the human to pause), cam_take(a), cam_place(a[, at]), cam_aim(target), cam_mode(m), cam_size(s), cam_view(v), cam_hint(text), rec_start(), rec_stop(), gesture(a, name), mood(a, name), look_at(a, target), turn(a, yaw), cut(view), follow(a), shot([x,y,z], [dx,dy,dz], dist, secs), wait(secs), wait_idle(a), wait_all(), state(), print(x). Commands of one character queue; use wait/wait_idle to sync characters. Returns output when done or after wait_seconds (default 25) with an id to poll.",
              json!({"code": {"type": "string"}, "wait_seconds": {"type": "number"}}), &["code"]),
         tool("script_status", "Status and output of a running/finished script.", json!({"id": {"type": "integer"}}), &["id"]),
         tool("stop_scripts", "Stop all running scripts (queued character actions still finish).", json!({}), &[]),
@@ -146,6 +219,44 @@ fn tools() -> Value {
 fn call_tool(bridge: &Bridge, scripts: &Scripts, name: &str, args: &Value) -> Result<Value, String> {
     match name {
         "get_state" => bridge.state(),
+        "say" => {
+            let s = |k: &str| args.get(k).and_then(Value::as_str);
+            bridge.say(
+                s("actor").ok_or("нужен actor (имя персонажа)")?,
+                s("text").ok_or("нужно text")?,
+                s("pronounce"),
+                args.get("seconds").and_then(Value::as_f64).map(|x| x as f32),
+                args.get("after_pause").and_then(Value::as_bool).unwrap_or(false),
+            )
+        }
+        "cam_aim" => {
+            let s = |k: &str| args.get(k).and_then(Value::as_str);
+            let mut ops = vec![];
+            if let Some(m) = s("mode") {
+                ops.push(CamOp::Mode { mode: CamMode::parse(m).ok_or(format!("mode «{m}»: still, track или fly"))? });
+            }
+            if let Some(z) = s("size") {
+                ops.push(CamOp::Size { size: ShotSize::parse(z).ok_or(format!("size «{z}»: close, medium или wide"))? });
+            }
+            if let Some(t) = s("target") {
+                ops.push(CamOp::Aim { target: t.to_string() });
+            }
+            if ops.is_empty() {
+                return Err("нужно target, mode или size".into());
+            }
+            for op in ops {
+                bridge.act("camera", Action::Camcorder { op })?;
+            }
+            std::thread::sleep(Duration::from_millis(150)); // команда доходит за кадр-другой
+            bridge.film()
+        }
+        "cam_photo" => bridge.photo(),
+        "rec_start" => {
+            let countdown = args.get("countdown").and_then(Value::as_f64).map(|x| x as f32);
+            bridge.record(CamOp::Start { countdown }, 50.0)
+        }
+        "rec_stop" => bridge.record(CamOp::Stop, 55.0),
+        "rec_status" => bridge.film(),
         "wait" => {
             let s = args.get("seconds").and_then(Value::as_f64).unwrap_or(1.0).clamp(0.0, 30.0);
             std::thread::sleep(Duration::from_secs_f64(s));
@@ -194,11 +305,14 @@ fn rpc(bridge: &Bridge, scripts: &Scripts, msg: &Value) -> Option<Value> {
         "tools/call" => {
             let name = params.get("name").and_then(Value::as_str).unwrap_or("");
             let args = params.get("arguments").cloned().unwrap_or(json!({}));
-            let (text, is_error) = match call_tool(bridge, scripts, name, &args) {
-                Ok(v) => (v.to_string(), false),
-                Err(e) => (e, true),
+            let (content, is_error) = match call_tool(bridge, scripts, name, &args) {
+                Ok(v) => match v["_image_jpeg"].as_str() {
+                    Some(data) => (json!({"type": "image", "data": data, "mimeType": "image/jpeg"}), false),
+                    None => (json!({"type": "text", "text": v.to_string()}), false),
+                },
+                Err(e) => (json!({"type": "text", "text": e}), true),
             };
-            Ok(json!({"content": [{"type": "text", "text": text}], "isError": is_error}))
+            Ok(json!({"content": [content], "isError": is_error}))
         }
         m => Err(json!({"code": -32601, "message": format!("метод «{m}» не поддерживается")})),
     };

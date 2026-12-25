@@ -8,13 +8,19 @@ description = "Проигрыватель сценария на Bevy"
 scene_core = { path = "../scene_core" }
 dusk_world = { path = "../dusk_world" }
 dusk_walk = { path = "../dusk_walk" }
+companion = { path = "../companion" }
 home_walk = { path = "../home_walk" }
 phone = { path = "../phone" }
+avian3d = "0.8"
 # Кадры (та же версия image, что внутри Bevy) и кодирование GIF.
-image = { version = "0.25", default-features = false }
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
 gif = "0.14"
 color_quant = "1.1"
 serde_json = "1"
+# Камера для роликов: микрофон и динамики, WAV, снимок кадра для MCP.
+cpal = "0.18"
+hound = "3.5"
+base64 = "0.22"
 tiny_http = "0.12"
 rhai = { version = "1", features = ["serde", "debugging"] }
 bevy_egui = { version = "0.43", default-features = false, features = ["render", "default_fonts"] }
