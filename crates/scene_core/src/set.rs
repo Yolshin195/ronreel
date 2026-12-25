@@ -400,6 +400,9 @@ impl crate::scenario::Scenario {
     /// Проверка сценария против сцены: все актёры сценария есть в сцене.
     pub fn validate_with_scene(&self, scene: &SceneDef) -> Vec<ValidationError> {
         let mut errors = Vec::new();
+        if self.in_valley() {
+            return errors;
+        }
         for actor in &self.actors {
             if !scene.actors.contains_key(actor) {
                 errors.push(ValidationError {

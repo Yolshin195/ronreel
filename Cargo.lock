@@ -5515,6 +5515,7 @@ dependencies = [
  "dusk_walk",
  "dusk_world",
  "gif",
+ "home_drive",
  "home_walk",
  "hound",
  "image",

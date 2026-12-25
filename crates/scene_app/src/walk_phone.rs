@@ -34,6 +34,10 @@ pub fn options(assets: &str, voice: Option<String>, mic: Option<String>, speaker
     match phone::voice::Engine::pick(voice.as_deref()) {
         Ok(engine) => {
             println!("Голос Claude: {}", engine.title());
+            // скрипты озвучивают реплики голосом остальных сцен: он тот же
+            if let Ok(engine) = crate::camcorder::voice::Engine::pick(voice.as_deref()) {
+                crate::camcorder::voice::configure(crate::camcorder::voice::Settings { engine, human: "aleksey".into() });
+            }
             phone::voice::configure(phone::voice::Settings { engine, human: HUMAN.into() });
         }
         Err(e) => {
@@ -50,7 +54,7 @@ pub fn options(assets: &str, voice: Option<String>, mic: Option<String>, speaker
         mic: mic.unwrap_or_default(),
         speakers,
         width,
-        steps: std::env::var("SCENE_CLOCK").is_ok_and(|c| c == "steps"),
+        steps: std::env::var("SCENE_CLOCK").is_ok_and(|c| c == "steps") || std::env::var("SCENE_VIDEO").is_ok(),
         font: "fonts/DejaVuSans.ttf".into(),
         spot: SPOT,
         script: lines.map(PathBuf::from),
@@ -71,7 +75,7 @@ fn tell(
     quiet.0 = view.quiet || view.photo == 1.0;
     let drives = seated.0.as_ref().is_some_and(|s| s.0.kind == SeatKind::Drive);
     // на кадре заставки телефона не видно, а с дороги его кадр не нужен
-    near.0 = view.photo < 1.0 && cam.zip(player.single().ok()).is_some_and(|(c, p)| c.place().distance(p.translation) < if drives { 1.5 } else { 12.0 });
+    near.0 = !view.blind && view.photo < 1.0 && cam.zip(player.single().ok()).is_some_and(|(c, p)| c.place().distance(p.translation) < if drives { 1.5 } else { 12.0 });
     keys.set_if_neq(if drives || view.fly { Keys::Few } else { Keys::All });
 }
 

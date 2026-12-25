@@ -224,7 +224,7 @@ fn act(
     mut doors: Query<&mut Door>,
     mut toggles: Query<&mut Toggle>,
     loose: Query<&LooseItem>,
-    mut player: Query<(Entity, &mut Transform, &mut LinearVelocity), With<Player>>,
+    mut player: Query<(Entity, &mut Transform, &mut LinearVelocity), (With<Player>, Without<Led>)>,
 ) {
     if acts.read().count() == 0 {
         return;
@@ -273,10 +273,17 @@ fn act(
 }
 
 /// Место героя видно и остальным: занятое второй раз не предложат.
-fn share_seat(seated: Res<Seated>, mut player: Query<&mut Walker, With<Player>>) {
-    if let Ok(mut w) = player.single_mut()
-        && w.seat.as_ref().map(|s| (&s.0.key, s.1)) != seated.0.as_ref().map(|s| (&s.0.key, s.1))
-    {
+/// Пока героя ведёт сценарий, наоборот: место выбирает он.
+fn share_seat(mut seated: ResMut<Seated>, mut input: ResMut<PlayerInput>, mut player: Query<(&mut Walker, Has<Led>), With<Player>>) {
+    let Ok((mut w, led)) = player.single_mut() else { return };
+    if led {
+        if w.seat.as_ref().map(|s| (&s.0.key, s.1)) != seated.0.as_ref().map(|s| (&s.0.key, s.1)) {
+            seated.0 = w.seat.clone();
+        }
+        input.seated = w.seat.is_some();
+        return;
+    }
+    if w.seat.as_ref().map(|s| (&s.0.key, s.1)) != seated.0.as_ref().map(|s| (&s.0.key, s.1)) {
         w.seat = seated.0.clone();
     }
 }

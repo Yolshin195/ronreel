@@ -1,0 +1,22 @@
+// Поездка: автобус выезжает с поляны на дорогу в сторону городка.
+//
+//   cargo run --release -- assets/scenarios/valley_ride.ron
+//
+// Drive сам довозит по дороге, Follow держит камеру рядом с автобусом. Ролик
+// кончается последним шагом, а не приездом: дальше руль снова твой.
+Scenario(
+    title: "Поехали",
+    format: Vertical,
+    scene: "dusk",
+    actors: ["aleksey", "claude"],
+    steps: [
+        (at: 0.0, actor: "claude", action: Sit(seat: "bus_glade.sofa")),
+        (at: 0.0, actor: "aleksey", action: Sit(seat: "bus_glade.wheel")),
+        (at: 0.0, actor: "camera", action: Shot(target: (-1.0, 1.4, 0.0), direction: (0.7, 0.2, 1.0), distance: 9.0, fov: 50.0, duration: 0.01)),
+        (at: 0.6, actor: "aleksey", action: Say(text: "Все на месте? Поехали!", duration: 2.0)),
+        (at: 1.5, actor: "aleksey", action: Drive(to: "town")),
+        (at: 4.5, actor: "camera", action: Follow(actor: "aleksey")),
+        (at: 6.0, actor: "claude", action: Say(text: "Окна закрыты, чайник пустой, дорога свободна.", duration: 3.0)),
+        (at: 12.0, actor: "aleksey", action: Say(text: "Тогда в городок, за кофе.", duration: 2.5)),
+    ],
+)

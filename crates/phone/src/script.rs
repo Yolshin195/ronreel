@@ -65,7 +65,7 @@ fn parse(text: &str) -> Vec<(Cue, String)> {
             Some(h) => (Cue::Hint(h.trim().into()), String::new()),
             None => {
                 let (text, read) = l.split_once('|').unwrap_or((l, l));
-                let line = Line { actor: ACTOR.into(), text: text.trim().into(), clip: None, after_pause: true };
+                let line = Line { actor: ACTOR.into(), text: text.trim().into(), clip: None, after_pause: true, seconds: None };
                 (Cue::Say(line), read.trim().into())
             }
         })

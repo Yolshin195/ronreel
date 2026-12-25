@@ -34,12 +34,16 @@ pub struct View {
     pub at: Vec3,
     /// Куда смотрит камера в облёте, если не туда, куда герой.
     pub gaze: Option<(f32, f32)>,
+    /// Угол этого взгляда со стороны, градусы.
+    pub lens: Option<f32>,
+    /// Окно не рисуем: ролик пишется в файл без зрителя.
+    pub blind: bool,
     pub now: f32,
 }
 
 impl Default for View {
     fn default() -> Self {
-        Self { photo: 1.0, leaving: false, third: true, fly: false, quiet: false, chase: None, back: 3.4, at: Vec3::ZERO, gaze: None, now: 0.0 }
+        Self { photo: 1.0, leaving: false, third: true, fly: false, quiet: false, chase: None, back: 3.4, at: Vec3::ZERO, gaze: None, lens: None, blind: false, now: 0.0 }
     }
 }
 
@@ -180,6 +184,7 @@ fn place_camera(
     } else if view.fly {
         let rot = view.gaze.map(|(y, p)| Quat::from_euler(EulerRot::YXZ, y, p, 0.0)).unwrap_or(rot);
         *t = Transform::from_translation(view.at).with_rotation(rot);
+        fov = view.lens.filter(|_| view.gaze.is_some()).unwrap_or(fov);
         own = false;
     } else {
         // в доме тесно: там всегда глазами

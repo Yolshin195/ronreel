@@ -218,7 +218,7 @@ pub fn start(ctx: &mut ActionCtx, index: usize, step: &Step, now: f32) {
                 None => warn!("Camcorder: камера для роликов есть только в живом режиме (--play)"),
             });
         }
-        Action::WalkTo { .. } | Action::LookAt { .. } => {
+        Action::WalkTo { .. } | Action::LookAt { .. } | Action::Drive { .. } => {
             warn!("{}: команду должен был разобрать режиссёр", step.action.name());
         }
     }

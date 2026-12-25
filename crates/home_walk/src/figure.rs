@@ -36,6 +36,20 @@ pub struct Acting {
     pub selfie: bool,
     /// Смотрит вдаль, ладонь козырьком.
     pub shade: bool,
+    /// Жест из сценария: суставы и насколько он вошёл в силу, 0..1.
+    pub gesture: Vec<(Joint, Quat)>,
+    pub gesture_k: f32,
+}
+
+/// Сустав, который ведёт жест. `ArmL` — сторона узла `arm_l`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Joint {
+    Spine = 1,
+    Head = 2,
+    ArmL = 3,
+    ArmR = 4,
+    ForeL = 5,
+    ForeR = 6,
 }
 
 /// Смотрит из собственных глаз: тело прячется от своей камеры.
@@ -252,11 +266,17 @@ fn stance(phase: f32, k: f32, seat: Option<(SeatKind, f32)>, size: &Size, look: 
         j[3] = j[3].slerp(Quat::from_rotation_z(-2.35), k);
         j[5] = j[5].slerp(Quat::from_rotation_z(-0.35 + 0.5 * (t * 9.0).sin()), k);
     }
+    for (joint, q) in act.gesture.iter().filter(|g| g.0 != Joint::Head) {
+        j[*joint as usize] = j[*joint as usize].slerp(*q, act.gesture_k);
+    }
     let lying = matches!(seat, Some((SeatKind::Lie, _)));
     if !lying {
         let (yaw, pitch) = look;
         j[1] = Quat::from_rotation_y(yaw * 0.3) * j[1];
         j[2] = Quat::from_rotation_y(yaw * 0.7) * rx(-pitch * 0.7 + voice * 0.07 * (t * 6.0).sin());
+        if let Some((_, q)) = act.gesture.iter().find(|g| g.0 == Joint::Head) {
+            j[2] *= Quat::IDENTITY.slerp(*q, act.gesture_k);
+        }
     }
     Pose { joints: j }
 }

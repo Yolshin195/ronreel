@@ -169,6 +169,7 @@ pub fn call(link: &Link, who: &str, name: &str, args: &Value) -> Option<Result<V
                     text: text.into(),
                     clip: clip.map(Arc::new),
                     after_pause: args.get("after_pause").and_then(Value::as_bool).unwrap_or(false),
+                    seconds: None,
                 }))
             }),
         },

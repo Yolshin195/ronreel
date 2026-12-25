@@ -17,21 +17,27 @@ pub struct Road {
 
 impl Road {
     pub fn new(points: &[Vec3]) -> Self {
-        let mut along = vec![0.0];
+        let mut total = vec![0.0];
         for (a, b) in points.iter().zip(points.iter().cycle().skip(1)) {
-            along.push(along.last().unwrap() + a.distance(*b));
+            total.push(total.last().unwrap() + a.distance(*b));
         }
-        let length = along.pop().unwrap_or(0.0);
-        Self { points: points.to_vec(), along, length }
+        let length = total.pop().unwrap_or(0.0);
+        Self { points: points.to_vec(), along: total, length }
+    }
+
+    /// Сколько метров от начала до ближайшего к `p` места дороги.
+    pub fn along(&self, p: Vec3) -> f32 {
+        let s = (0..(self.length / 2.0) as usize).map(|i| i as f32 * 2.0).min_by(|a, b| self.at(*a, 0.0).0.distance_squared(p).total_cmp(&self.at(*b, 0.0).0.distance_squared(p)));
+        s.unwrap_or(0.0)
+    }
+
+    /// Ближайшее место на дороге: точка оси и куда идёт дорога.
+    pub fn near(&self, p: Vec3) -> (Vec3, Vec3) {
+        self.at(self.along(p), 0.0)
     }
 
     /// Точка и направление через `s` метров от начала (по кругу), сдвинутая
     /// вправо по ходу на `side` метров.
-    /// Ближайшее место на дороге: точка оси и куда идёт дорога.
-    pub fn near(&self, p: Vec3) -> (Vec3, Vec3) {
-        let s = (0..(self.length / 2.0) as usize).map(|i| i as f32 * 2.0).min_by(|a, b| self.at(*a, 0.0).0.distance_squared(p).total_cmp(&self.at(*b, 0.0).0.distance_squared(p)));
-        self.at(s.unwrap_or(0.0), 0.0)
-    }
 
     pub fn at(&self, s: f32, side: f32) -> (Vec3, Vec3) {
         let n = self.points.len();

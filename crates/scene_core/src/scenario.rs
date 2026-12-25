@@ -3,6 +3,9 @@ use serde::{Deserialize, Serialize};
 /// Актёры, которые есть в любой сцене и не перечисляются в `actors`.
 pub const RESERVED_ACTORS: &[&str] = &["camera", "scene"];
 
+/// Большая карта (`--walk`), где сценарий играют её жители.
+pub const VALLEY: &str = "dusk";
+
 /// Сценарий ролика: список шагов на шкале времени.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Scenario {
@@ -123,6 +126,9 @@ pub enum Action {
     Sit { seat: String },
     /// Встать с места и отойти на точку подхода.
     Stand,
+    /// Сесть за руль ближайшего дома на колёсах и доехать по дороге до места.
+    /// Есть только на большой карте (сцена с `world`).
+    Drive { to: String },
     /// Повернуться: градусы вокруг вертикали, 0 — в камеру (+Z), 90 — в +X.
     Face { yaw: f32 },
     /// Настроение: Neutral, Happy, Sad, Thinking, Surprised, Angry.
@@ -162,7 +168,7 @@ impl Action {
             Action::Sit { .. } | Action::Stand => Self::SEAT_SECONDS,
             Action::Face { .. } | Action::Mood { .. } | Action::Cut { .. } | Action::Follow { .. } => 0.0,
             Action::Camcorder { .. } => 0.0,
-            Action::WalkTo { .. } | Action::LookAt { .. } => 0.0,
+            Action::WalkTo { .. } | Action::LookAt { .. } | Action::Drive { .. } => 0.0,
         }
     }
 
@@ -188,6 +194,7 @@ impl Action {
             Action::LookAt { .. } => "LookAt",
             Action::Sit { .. } => "Sit",
             Action::Stand => "Stand",
+            Action::Drive { .. } => "Drive",
             Action::Face { .. } => "Face",
             Action::Mood { .. } => "Mood",
             Action::Cut { .. } => "Cut",
@@ -304,6 +311,12 @@ impl Scenario {
         errors
     }
 
+    /// Играют живые персонажи большой карты: они сами ищут дорогу и знают
+    /// места по именам, поэтому разметка и актёры сцены не нужны.
+    pub fn in_valley(&self) -> bool {
+        self.scene == VALLEY && !self.actors.is_empty()
+    }
+
     /// Момент кадра для обложки.
     pub fn cover_time(&self) -> f32 {
         match &self.cover {
@@ -392,6 +405,8 @@ mod tests {
             NEW_YEAR,
             include_str!("../../../assets/scenarios/camper_workday.ron"),
             include_str!("../../../assets/scenarios/camper_preview.ron"),
+            include_str!("../../../assets/scenarios/valley_evening.ron"),
+            include_str!("../../../assets/scenarios/valley_ride.ron"),
         ] {
             let s = Scenario::from_ron(text).unwrap();
             assert!(s.validate().is_empty(), "{:?}", s.validate());

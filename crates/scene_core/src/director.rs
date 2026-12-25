@@ -219,6 +219,7 @@ impl Director {
                 }
                 steps.push(step(t, Action::Camcorder { op }));
             }
+            Action::Drive { .. } => return Err("ездить можно только на большой карте (scene: \"dusk\")".into()),
             other => {
                 t += other.duration();
                 steps.push(step(t - other.duration(), other));
@@ -282,7 +283,7 @@ impl Director {
         for (i, s) in steps {
             let high = matches!(
                 s.action,
-                Action::WalkTo { .. } | Action::LookAt { .. } | Action::Sit { .. } | Action::Stand
+                Action::WalkTo { .. } | Action::LookAt { .. } | Action::Sit { .. } | Action::Stand | Action::Drive { .. }
             );
             if high {
                 let mut planned = d.plan(s.at, &s.actor, s.action.clone(), false).map_err(|e| format!("шаг {i}: {e}"))?;

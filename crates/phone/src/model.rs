@@ -132,13 +132,13 @@ pub fn show(
     let center = cam.eye + look.rotation * Vec3::new(0.0, -up, 0.035);
     for (mut t, mut v) in &mut phone {
         *t = Transform::from_translation(center).with_rotation(look.rotation);
-        *v = if cam.pocket { Visibility::Hidden } else { Visibility::Inherited };
+        *v = if cam.pocket || cam.staged.is_some() { Visibility::Hidden } else { Visibility::Inherited };
     }
     // Смена камеры — телефон поворачивают другой стороной, плавно.
     for mut t in &mut shell {
         t.rotation = t.rotation.slerp(Quat::from_rotation_y(turn), 0.25);
     }
-    let on_tripod = cam.holder.is_none() && cam.mode != CamMode::Fly;
+    let on_tripod = cam.holder.is_none() && cam.mode != CamMode::Fly && cam.staged.is_none();
     for (mut t, mut v) in &mut legs {
         let back = look.rotation * Vec3::Z;
         *t = Transform::from_translation(center).with_rotation(Quat::from_rotation_y(back.x.atan2(back.z)));

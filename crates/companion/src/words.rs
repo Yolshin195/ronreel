@@ -70,6 +70,7 @@ pub struct Scene<'w, 's> {
     bodies: Query<'w, 's, &'static avian3d::prelude::RigidBody>,
     fires: Query<'w, 's, (Entity, &'static Name), Without<Piece>>,
     walk: Option<Res<'w, Walk>>,
+    ways: Option<Res<'w, crate::survey::Ways>>,
 }
 
 /// То, к чему можно подойти.
@@ -323,6 +324,13 @@ impl Scene<'_, '_> {
             .or_else(|| list.iter().find(|s| holds(&s.1, want)))
             .map(|s| (s.1.clone(), s.2, s.3.to_radians()))
             .ok_or_else(|| format!("нет места «{want}», есть: {}", list.iter().map(|s| s.0.as_str()).collect::<Vec<_>>().join(", ")))
+    }
+
+    /// Земля в точке карты.
+    pub fn ground(&self, x: f32, z: f32) -> Option<Vec3> {
+        let w = &self.ways.as_ref()?.0;
+        let y = w.height[w.index(Vec3::new(x, 0.0, z))?];
+        (y > -1e6).then_some(Vec3::new(x, y, z))
     }
 
     /// Человек, место, сиденье или предмет по имени: ближайший подходящий.

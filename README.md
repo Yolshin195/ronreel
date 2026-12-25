@@ -9,6 +9,7 @@
 ```sh
 cargo run --release                          # ролик по сценарию
 cargo run --release -- --walk                # прогулка по долине
+cargo run --release -- assets/scenarios/valley_evening.ron   # сценарий в долине
 ```
 
 Нужен только [Rust](https://rustup.rs), для видео ещё `ffmpeg`. Первая сборка займёт несколько минут.
@@ -57,6 +58,7 @@ Blender не нужен.
 - `crates/dusk_walk` — эта карта пешком: твёрдая земля вокруг героя, камера, облёт (`--walk`).
 - `crates/phone` — телефон в руках героя: ролики с двумя голосами, фото, команды для MCP.
 - `crates/companion` — Claude на этой карте: второй персонаж рядом с человеком.
+- `crates/scene_app/src/stage.rs` — сценарии и скрипты на этой карте.
 - `assets/people` — модели персонажей: `hero.glb` (человек) и `claude.glb` (путник с фонарём). Позы считает `home_walk/src/figure.rs`, одинаково для обоих; из Blender модель приводит `tools/people/rest.py`.
 - `crates/home_drive` — дом на колёсах за рулём: подвеска, шины, рулевое.
 - `assets/worlds/dusk`, `assets/homes/map.ron` — карта и то, что на ней стоит. Собирает `tools/world/build.py`.
@@ -451,12 +453,37 @@ cargo run --release -- --walk town       # сразу в городок; ещё 
 
 Справа вверху — кадры в секунду и время физики. Если меньше 30, уменьши окно: `WALK_SIZE=960x540`.
 
-- **Ролики на той же карте**: сцена `dusk` (`assets/scenes/dusk.ron`), пример — `assets/scenarios/dusk_clip.ron`.
+- **Только камера, без героев**: сцена `dusk` (`assets/scenes/dusk.ron`), пример — `assets/scenarios/dusk_clip.ron`.
 - **Пересобрать карту**: `python3 -m pip install bpy scipy`, потом `python3 tools/world/build.py` (около минуты).
   Рельеф, дорога и места — `tools/world/layout.py`, небо и дымка — `tools/world/style.ron`,
   поляна — `camp.py`, городок и заправка — `town.py`, машины вдали — `vehicles.py`.
 - **Проверка без человека**: `WALK_TOUR="@glade;-2.6,0.9;!кадр" WALK_OUT=out` — герой сам идёт по точкам
   `x,z`, едет за рулём `%x,z`, прыгает в `@место`, снимает `!кадр` и пишет, где застрял. С `WALK_BLIND=1` не рисует между кадрами.
+
+### Сценарий и скрипт в долине
+
+```sh
+cargo run --release -- assets/scenarios/valley_evening.ron            # вечер у костра
+cargo run --release -- assets/scenarios/valley_ride.ron               # автобус выезжает на дорогу
+cargo run --release -- --walk --script assets/scripts/valley.rhai     # то же кодом
+```
+
+Формат и команды те же, что у остальных роликов, а играют живые персонажи карты:
+`aleksey` — твой герой, `claude` — Claude. Готовый вертикальный ролик ложится в
+`out/clips`. Сцена в сценарии — `scene: "dusk"`, и хотя бы один герой в `actors`.
+
+- **Расстановка**: шаги с `at: 0.0` выполняются до записи. Герои дойдут до мест, и только потом пойдёт время.
+- **Куда идти и сесть**: `WalkTo` и `Sit` понимают имена (`fire`, `bus`, `town`, `chair_left`, `chair_right`, `log`,
+  `bus_glade.wheel`) и точки `"x, z"`. Дорогу герой ищет сам, поэтому время в пути — настоящее.
+- **За руль**: `Drive(to: "town")` — сесть в ближайший дом и доехать по кольцу. В скрипте `drive("aleksey", "town")`.
+- **Камера**: `Shot`, `Zoom`, `Cut` (виды `aerial`, `town`, `station`, `camp`), `Follow` — рядом с героем или с домом,
+  а ещё команды телефона: `Camcorder(op: Aim(target: "both"))`, `Size`, `Mode`.
+- **Голос**: Claude говорит голосом из `--voice`, у твоего героя субтитры. Чтобы писать свой голос, добавь `--mic ""`.
+- **Ровно на любом компьютере**: `SCENE_VIDEO=out/evening.mp4 cargo run --release -- assets/scenarios/valley_evening.ron`
+  пишет без окна, кадр за кадром, и закрывается.
+- Чего пока нет: настроений (`Mood`), карточек идей и надписи на обложке. Кадр из `cover: (at: …)` сохраняется в `out/photos`.
+
+Если сценарий не трогает твоего героя, им по-прежнему управляешь ты и можешь играть вместе.
 
 ### Телефон: ролик вдвоём прямо из мира
 
@@ -770,7 +797,7 @@ say("cube", "Привет! Что сегодня делаем?", 3.0);
 cut("fire");
 ```
 
-`walk(a, to)` / `walk(a, x, z)`, `sit(a, seat)`, `stand(a)`,
+`walk(a, to)` / `walk(a, x, z)`, `sit(a, seat)`, `stand(a)`, `drive(a, to)` (в долине),
 `say(a, text[, сек])`, `gesture(a, name)`, `mood(a, name)`,
 `look_at(a, target)`, `turn(a, yaw)`, `teleport(a, x, y, z)`, `cut(view)`,
 `follow(a)`, `shot([x, y, z], [dx, dy, dz], dist, сек)`, `wait(сек)`,

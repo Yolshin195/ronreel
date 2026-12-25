@@ -19,7 +19,7 @@ const CAMP: Vec3 = Vec3::new(25.0, -43.66, -196.0);
 const FONT: &str = "fonts/DejaVuSans.ttf";
 
 /// Окно прогулки. Размер — `WALK_SIZE=1280x720`.
-pub fn run(assets: String, def: SceneDef, start: Option<String>, phone: phone::Options, port: Option<u16>) {
+pub fn run(assets: String, def: SceneDef, start: Option<String>, phone: phone::Options, port: Option<u16>, show: Option<crate::stage::Show>) {
     let size = std::env::var("WALK_SIZE").ok().and_then(|s| {
         let (w, h) = s.split_once('x')?;
         Some((w.parse().ok()?, h.parse().ok()?))
@@ -56,6 +56,7 @@ pub fn run(assets: String, def: SceneDef, start: Option<String>, phone: phone::O
     ))
     .add_plugins(crate::walk_phone::WalkPhonePlugin(phone))
     .add_plugins(crate::valley::ValleyMcp { port })
+    .add_plugins(crate::stage::StagePlugin(std::sync::Mutex::new(show)))
     .add_systems(Startup, light_and_camera);
     if !test {
         app.add_plugins(hud::HudPlugin { font: FONT.into() });

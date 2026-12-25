@@ -8,6 +8,7 @@
 use avian3d::prelude::*;
 use bevy::input::mouse::AccumulatedMouseMotion;
 use bevy::prelude::*;
+use std::collections::VecDeque;
 use dusk_world::road::{Obstacles, Road, Traveller};
 use home_drive::{spawn_boxes, vehicle, BodyBox, DriveInput, Driver, HomeDrivePlugin, Vehicle, VehicleLayers, VehicleSpec};
 use home_walk::data::SeatKind;
@@ -48,12 +49,129 @@ struct Parking(f32);
 #[derive(Component)]
 struct StowedForDrive;
 
+/// Довозит дом по дороге сам: крутит тот же руль, что и клавиши.
+#[derive(Resource, Default)]
+pub struct Autopilot {
+    route: VecDeque<Vec3>,
+    best: f32,
+    stuck: f32,
+    /// Чем кончилась поездка.
+    pub done: Option<Result<(), String>>,
+}
+
+/// Выезд с поляны заставки по колее на асфальт.
+const GLADE: [Vec3; 5] = [Vec3::new(1.05, 0.0, 5.5), Vec3::new(0.6, 0.0, 9.5), Vec3::new(-0.4, 0.0, 13.5), Vec3::new(-3.4, 0.0, 18.2), Vec3::new(-8.0, 0.0, 22.6)];
+/// Своя полоса: столько метров вправо от оси.
+const LANE: f32 = 1.45;
+
+impl Autopilot {
+    /// Поехать к месту: `from` — где дом сейчас, `heading` — куда смотрит носом.
+    /// Едет по кольцу до ближайшей к месту точки дороги, в короткую сторону,
+    /// если для неё не надо разворачиваться.
+    pub fn go(&mut self, road: &Road, from: Vec3, heading: Vec3, to: Vec3) {
+        *self = default();
+        let (mut from, mut heading) = (from, heading);
+        if from.distance(GLADE[0]) < 12.0 {
+            self.route.extend(GLADE);
+            (from, heading) = (GLADE[4], GLADE[4] - GLADE[3]);
+        }
+        let (a, b) = (road.along(from), road.along(to));
+        let ahead = (b - a).rem_euclid(road.length);
+        if ahead.min(road.length - ahead) < 25.0 {
+            // почти приехали: круг ради этого не делаем
+            self.route.push_back(road.at(b, 0.0).0);
+            self.best = f32::MAX;
+            return;
+        }
+        let along = road.at(a, 0.0).1.dot(heading.normalize_or_zero());
+        let forward = if along.abs() > 0.3 { along > 0.0 } else { ahead < road.length / 2.0 };
+        let (sign, way) = if forward { (1.0, ahead) } else { (-1.0, road.length - ahead) };
+        let mut s = 6.0;
+        while s < way {
+            self.route.push_back(road.at(a + sign * s, LANE * sign).0);
+            s += 4.0;
+        }
+        self.route.push_back(road.at(b, LANE * sign).0);
+        self.best = f32::MAX;
+    }
+
+    pub fn active(&self) -> bool {
+        !self.route.is_empty()
+    }
+
+    pub fn stop(&mut self) {
+        self.route.clear();
+    }
+}
+
+/// Руль и газ (вправо, вперёд), чтобы попасть в точку `p` в координатах машины.
+pub fn hands(p: Vec3, speed: f32, blocked: bool, top: f32) -> Vec2 {
+    let turn = p.z.atan2(p.x);
+    let want = if turn.abs() > 0.5 { 3.0 } else if turn.abs() > 0.12 { 9.0 } else { 14.0 };
+    let gas = match f32::min(want, top) {
+        _ if blocked => if speed > 0.5 { -1.0 } else { 0.0 },
+        want if speed < want => 0.8,
+        want if speed > want + 2.0 => -0.4,
+        _ => 0.0,
+    };
+    Vec2::new((turn * 2.6).clamp(-1.0, 1.0), gas)
+}
+
+/// Попутчик впереди ближе двух корпусов?
+pub fn blocked<'a>(at: &Transform, others: impl Iterator<Item = &'a Transform>) -> bool {
+    let back = at.compute_affine().inverse();
+    others.map(|t| back.transform_point3(t.translation)).any(|p| p.x > 0.0 && p.x < 19.0 && p.z.abs() < 1.8)
+}
+
+fn autopilot(
+    time: Res<Time>,
+    mut auto: ResMut<Autopilot>,
+    state: Res<Driving>,
+    mut input: ResMut<PlayerInput>,
+    cars: Query<(&Transform, &Vehicle)>,
+    vans: Query<&Transform, With<Traveller>>,
+) {
+    if !auto.active() {
+        return;
+    }
+    let Some((at, car)) = state.car.and_then(|c| cars.get(c).ok()) else { return };
+    let back = at.compute_affine().inverse();
+    let flat = |p: Vec3| back.transform_point3(p.with_y(at.translation.y));
+    while auto.route.len() > 1 && flat(auto.route[0]).length() < 4.5 {
+        auto.route.pop_front();
+        auto.best = f32::MAX;
+    }
+    let p = flat(auto.route[0]);
+    let dt = time.delta_secs();
+    let blocked = blocked(at, vans.iter());
+    if p.length() < auto.best - 0.3 || blocked {
+        auto.best = p.length();
+        auto.stuck = 0.0;
+    }
+    auto.stuck += dt;
+    // к концу пути — всё тише
+    let left = p.length() + 4.0 * (auto.route.len() - 1) as f32;
+    let last = auto.route.len() == 1 && (p.length() < 3.0 || p.x < 0.0);
+    input.jump = last;
+    input.walk = if last { Vec2::ZERO } else { hands(p, car.speed, blocked, (left * 0.45).max(2.5)) };
+    if last && car.speed.abs() < 0.3 {
+        auto.route.clear();
+        auto.done = Some(Ok(()));
+    } else if auto.stuck > 8.0 {
+        input.walk = Vec2::ZERO;
+        auto.route.clear();
+        auto.done = Some(Err(format!("дом застрял у {:.0}", at.translation)));
+    }
+}
+
 pub struct DrivePlugin;
 
 impl Plugin for DrivePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(HomeDrivePlugin)
             .init_resource::<Driving>()
+            .init_resource::<Autopilot>()
+            .add_systems(PostUpdate, autopilot)
             // клавиши ходьбы уже собраны в прошлом кадре — и с клавиатуры, и с пальца, и с автопилота
             .add_systems(PreUpdate, steer.after(bevy::input::InputSystems))
             .add_systems(Update, (load_specs, read_specs, take_wheel, park, carry_things, hand_over_wheel, traffic_bodies, tell_traffic).chain());
@@ -179,7 +297,7 @@ fn steer(
     mut cars: Query<(&mut DriveInput, &mut Transform, &mut LinearVelocity, &mut AngularVelocity)>,
 ) {
     let Some((mut d, mut t, mut v, mut w)) = state.car.and_then(|c| cars.get_mut(c).ok()) else { return };
-    if view.fly {
+    if view.fly && view.gaze.is_none() {
         *d = DriveInput { handbrake: true, ..default() };
         return;
     }

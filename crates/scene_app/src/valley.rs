@@ -174,7 +174,7 @@ impl Valley {
         });
         let clip = clip.map(Arc::new);
         let phone = self.phone.lock().unwrap().clone();
-        let mut out = phone.say(Line { actor: NAME.into(), text: text.clone(), clip: clip.clone(), after_pause })?;
+        let mut out = phone.say(Line { actor: NAME.into(), text: text.clone(), clip: clip.clone(), after_pause, seconds: None })?;
         if !after_pause {
             // подпись над головой; сколько читать глазами, если голоса нет
             let mut seconds = 1.6 + text.chars().count() as f32 * 0.065;

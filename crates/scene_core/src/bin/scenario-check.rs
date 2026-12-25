@@ -41,7 +41,9 @@ fn main() {
     } else {
         let mut scenario = Scenario::from_ron(&text).unwrap_or_else(|e| fail(&format!("{path}: {e}")));
         // WalkTo, Sit, LookAt — в пути и посадки, как в движке.
-        if let Ok(scene) = SceneDef::load(set::scene_path(assets, &scenario.scene)) {
+        if !scenario.in_valley()
+            && let Ok(scene) = SceneDef::load(set::scene_path(assets, &scenario.scene))
+        {
             match scene_core::director::Director::expand(&scenario, &scene) {
                 Ok(s) => scenario = s,
                 Err(e) => fail(&e),

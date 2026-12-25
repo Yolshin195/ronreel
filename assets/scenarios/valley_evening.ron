@@ -1,0 +1,41 @@
+// Вечер у костра на большой карте. Играют живые персонажи долины:
+//
+//   cargo run --release -- assets/scenarios/valley_evening.ron
+//
+// Ролик сам ляжет в out/clips. Шаги с at: 0.0 — расстановка: герои расходятся
+// по местам ещё до начала записи. Потом время идёт как обычно, от начала ролика.
+Scenario(
+    title: "Вечер в долине",
+    format: Vertical,
+    scene: "dusk",
+    cover: (at: 14.0, title: ""),
+    actors: ["aleksey", "claude"],
+    steps: [
+        // Claude уже у костра, герой только подходит, камера смотрит на долину
+        (at: 0.0, actor: "claude", action: Sit(seat: "chair_right")),
+        (at: 0.0, actor: "aleksey", action: MoveTo(x: 1.4, y: 0.0, z: 7.6, duration: 0.05)),
+        (at: 0.0, actor: "camera", action: Shot(target: (0.6, 3.2, -2.0), direction: (0.0, 0.05, 1.0), distance: 13.0, fov: 58.0, duration: 0.01)),
+
+        // камера опускается к костру, герой идёт к своему креслу
+        (at: 0.3, actor: "camera", action: Shot(target: (-1.0, 0.85, 1.5), direction: (0.62, 0.14, 1.0), distance: 4.4, fov: 48.0, duration: 5.5)),
+        (at: 0.8, actor: "aleksey", action: Sit(seat: "chair_left")),
+        (at: 1.2, actor: "claude", action: LookAt(target: "aleksey")),
+        (at: 2.0, actor: "claude", action: Gesture(name: Wave)),
+        (at: 2.4, actor: "claude", action: Say(text: "Садись, я занял тебе место у костра.", duration: 2.6)),
+
+        (at: 6.2, actor: "aleksey", action: Say(text: "Целый день писал код. Тут хорошо.", duration: 2.8)),
+        (at: 6.4, actor: "aleksey", action: Gesture(name: Stretch)),
+
+        // крупно на Claude
+        (at: 9.2, actor: "camera", action: Shot(target: (-0.65, 0.85, 1.25), direction: (0.75, 0.12, 1.0), distance: 2.6, fov: 40.0, duration: 0.01)),
+        (at: 9.4, actor: "claude", action: Say(text: "Видишь дорогу внизу? Завтра поедем по ней до городка.", duration: 3.6)),
+        (at: 9.8, actor: "claude", action: Gesture(name: Point)),
+
+        // и снова вся долина
+        (at: 13.2, actor: "camera", action: Shot(target: (-0.8, 1.0, 0.6), direction: (0.12, 0.16, 1.0), distance: 6.2, fov: 52.0, duration: 0.01)),
+        (at: 13.3, actor: "camera", action: Shot(target: (0.6, 3.0, -2.0), direction: (0.05, 0.1, 1.0), distance: 11.5, fov: 56.0, duration: 6.0)),
+        (at: 13.6, actor: "aleksey", action: Say(text: "Договорились.", duration: 1.6)),
+        (at: 13.7, actor: "aleksey", action: Gesture(name: Nod)),
+        (at: 17.0, actor: "camera", action: Zoom(distance: 12.5, duration: 2.0)),
+    ],
+)

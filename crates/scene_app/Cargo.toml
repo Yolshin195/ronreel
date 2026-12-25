@@ -8,6 +8,7 @@ description = "Проигрыватель сценария на Bevy"
 scene_core = { path = "../scene_core" }
 dusk_world = { path = "../dusk_world" }
 dusk_walk = { path = "../dusk_walk" }
+home_drive = { path = "../home_drive" }
 camp_lot = { path = "../camp_lot" }
 companion = { path = "../companion" }
 home_walk = { path = "../home_walk" }

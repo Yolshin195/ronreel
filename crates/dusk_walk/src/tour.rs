@@ -136,8 +136,41 @@ impl Plugin for TourPlugin {
         })
         .init_resource::<Finger>()
         .add_systems(PreUpdate, press.after(bevy::input::InputSystems))
-        .add_systems(PostUpdate, tour);
+        .add_systems(PostUpdate, tour)
+        .add_systems(Last, count);
     }
+}
+
+/// `WALK_COUNT=1` — сколько всего в мире и сколько из этого рисуется.
+fn count(
+    time: Res<Time<Real>>,
+    ready: Res<WalkReady>,
+    all: Query<Entity>,
+    drawn: Query<(&Mesh3d, &ViewVisibility)>,
+    lights: Query<&ViewVisibility, With<PointLight>>,
+    meshes: Res<Assets<Mesh>>,
+    mut last: Local<f32>,
+) {
+    let now = time.elapsed_secs();
+    if !ready.0 || std::env::var("WALK_COUNT").is_err() || now - *last < 3.0 {
+        return;
+    }
+    if *last == 0.0 {
+        println!("под ногами твёрдо через {now:.1} с после запуска");
+    }
+    *last = now;
+    let size = |m: &Mesh3d| meshes.get(&m.0).map_or(0, |m| m.indices().map_or(m.count_vertices(), |i| i.len()) / 3);
+    let (mut n, mut seen, mut tris, mut all_tris) = (0, 0, 0, 0);
+    for (m, v) in &drawn {
+        let t = size(m);
+        n += 1;
+        all_tris += t;
+        if v.get() {
+            seen += 1;
+            tris += t;
+        }
+    }
+    println!("сущностей {}, сеток {n} ({all_tris} треугольников), в кадре {seen} ({tris}), ламп в кадре {} из {}", all.iter().count(), lights.iter().filter(|v| v.get()).count(), lights.iter().count());
 }
 
 /// Клавиша, которую тур нажмёт в начале следующего кадра.
@@ -335,15 +368,12 @@ fn tour(
                 t.best = d.length();
                 t.time = 0.0;
             }
-            let turn = d.y.atan2(d.x);
-            let want = if turn.abs() > 0.5 { 3.0 } else if turn.abs() > 0.12 { 9.0 } else { 14.0 };
             // за попутчиком — не ближе двух корпусов
-            let close = vans.iter().map(|t| at.compute_affine().inverse().transform_point3(t.translation)).any(|p| p.x > 0.0 && p.x < 19.0 && p.z.abs() < 1.8);
+            let close = crate::drive::blocked(at, vans.iter());
             if close {
                 t.time = 0.0;
             }
-            let want = if close { 0.0 } else { want };
-            input.walk = Vec2::new((turn * 2.6).clamp(-1.0, 1.0), if close { if car.speed > 0.5 { -1.0 } else { 0.0 } } else if car.speed < want { 0.8 } else if car.speed > want + 2.0 { -0.4 } else { 0.0 });
+            input.walk = crate::drive::hands(local, car.speed, close, f32::MAX);
             let up = (at.rotation * Vec3::Y).y.clamp(-1.0, 1.0).acos().to_degrees();
             t.tilt = t.tilt.max(up);
             if t.trace {

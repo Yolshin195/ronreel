@@ -8,7 +8,7 @@ use home_walk::data::{SeatDef, SeatKind};
 use home_walk::figure::Acting;
 use home_walk::home::{v, Spot};
 use home_walk::player::{EYE, FLOAT};
-use home_walk::Walker;
+use home_walk::{Led, Walker};
 use serde_json::{json, Value};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Mutex;
@@ -41,6 +41,10 @@ pub enum Order {
     Jump { place: String },
     /// Встать на своё место повыше и смотреть вдаль.
     Perch { at: Vec3, yaw: f32 },
+    /// Повернуться: радианы, 0 — на −Z.
+    Turn { yaw: f32 },
+    /// Оказаться в точке карты сразу: так сценарий расставляет героев.
+    Put { x: f32, z: f32 },
 }
 
 pub type Answer = Result<Value, String>;
@@ -216,7 +220,8 @@ impl MeItem<'_, '_> {
 
     /// Встать: ноги в точку выхода. На ходу пола под ногами нет.
     fn rise(&mut self, commands: &mut Commands, scene: &Scene) {
-        if self.w.seat.as_ref().is_some_and(|s| scene.rolling(s.1)) {
+        // водитель встаёт сам: дом под ним уже стоит
+        if self.w.seat.as_ref().is_some_and(|s| s.0.kind != SeatKind::Drive && scene.rolling(s.1)) {
             return;
         }
         let Some((s, home)) = self.w.seat.take() else { return };
@@ -313,6 +318,21 @@ pub fn obey(me: &mut MeItem, order: Order, scene: &Scene, ways: Option<&Ways>, c
         Order::Perch { at, yaw } => {
             me.mind.begin(Goal::Perch { at, yaw });
             ok("иду на своё место".into())
+        }
+        Order::Turn { yaw } => {
+            me.mind.gaze = Some((Aim::Point(here + Quat::from_rotation_y(yaw) * Vec3::NEG_Z * 6.0 - Vec3::Y * (1.2 - EYE)), 60.0));
+            ok("поворачиваюсь".into())
+        }
+        Order::Put { x, z } => {
+            let ways = ways.unwrap();
+            let p = ways.0.nearest(Vec3::new(x, here.y, z), 2.0, |i| ways.0.cost[i] != 0).map(|i| ways.0.center(i)).ok_or("в этой точке не встать")?;
+            if me.w.seat.is_some() {
+                me.rise(commands, scene);
+            }
+            me.mind.finish("на месте");
+            me.put(Vec3::new(x, p.y, z) + Vec3::Y * (FLOAT + 0.05));
+            commands.entity(me.e).insert(RigidBodyDisabled);
+            ok("на месте".into())
         }
         Order::Jump { .. } if me.w.seat.as_ref().is_some_and(|s| scene.rolling(s.1)) => Err("на ходу не встать".into()),
         Order::Jump { place } => scene.place(&place).map(|(name, at, yaw)| {
@@ -413,7 +433,7 @@ fn yaw_to(d: Vec3) -> f32 {
 }
 
 /// Один шаг к текущей цели — для каждого, кого ведёт не человек.
-pub fn think(time: Res<Time>, ways: Option<Res<Ways>>, scene: Scene, obstacles: Obstacles, mut commands: Commands, mut all: Query<Me, With<Resident>>) {
+pub fn think(time: Res<Time>, ways: Option<Res<Ways>>, scene: Scene, obstacles: Obstacles, mut commands: Commands, mut all: Query<Me, Or<(With<Resident>, With<Led>)>>) {
     let (dt, now) = (time.delta_secs(), time.elapsed_secs());
     for mut me in &mut all {
         me.w.walk = Vec2::ZERO;

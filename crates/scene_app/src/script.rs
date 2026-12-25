@@ -151,6 +151,8 @@ impl Scripts {
         let a = act.clone();
         engine.register_fn("sit", move |actor: &str, seat: &str| a(actor, Action::Sit { seat: seat.into() }));
         let a = act.clone();
+        engine.register_fn("drive", move |actor: &str, to: &str| a(actor, Action::Drive { to: to.into() }));
+        let a = act.clone();
         engine.register_fn("stand", move |actor: &str| a(actor, Action::Stand));
         // Реплика с голосом (у всех, кроме героя человека). Третье — либо
         // секунды, либо что произнести вместо текста («Клод»).

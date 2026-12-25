@@ -23,6 +23,7 @@ mod scene;
 mod script;
 mod shots;
 mod sky;
+mod stage;
 mod valley;
 mod walk;
 mod walk_phone;
@@ -99,11 +100,37 @@ fn parse_args() -> Args {
 fn main() {
     let assets = assets_dir();
     let args = parse_args();
-    if let Some(start) = args.walk {
+    // Сценарий с героями на большой карте играют её живые персонажи.
+    let valley = |path: &str| scene_core::Scenario::load(path).ok().filter(scene_core::Scenario::in_valley);
+    let staged = args.scenario.as_deref().or(args.walk.as_ref().and_then(|w| w.as_deref()).filter(|w| w.ends_with(".ron"))).and_then(valley);
+    if args.walk.is_some() || staged.is_some() {
+        let start = args.walk.flatten().filter(|w| !w.ends_with(".ron"));
+        let mut mic = args.mic;
+        let video = std::env::var("SCENE_VIDEO").ok().map(std::path::PathBuf::from);
+        let show = match (staged, args.script) {
+            (Some(s), _) => {
+                let errors = s.validate();
+                if !errors.is_empty() {
+                    errors.iter().for_each(|e| eprintln!("ошибка: {e}"));
+                    std::process::exit(2);
+                }
+                // реплики героя — субтитры; свой голос можно дать: `--mic`
+                mic = mic.or(Some("off".into()));
+                Some(stage::Show::Scenario(Box::new(s), video))
+            }
+            (None, Some(path)) => match std::fs::read_to_string(&path) {
+                Ok(code) => Some(stage::Show::Script(code)),
+                Err(e) => {
+                    eprintln!("скрипт {path}: {e}");
+                    std::process::exit(1);
+                }
+            },
+            _ => None,
+        };
         match scene_core::SceneDef::load(&scene_core::set::scene_path(std::path::Path::new(&assets), "dusk")) {
             Ok(def) => {
-                let phone = walk_phone::options(&assets, args.voice, args.mic, args.speakers, args.clip_width, args.lines);
-                return walk::run(assets, def, start, phone, args.mcp_port);
+                let phone = walk_phone::options(&assets, args.voice, mic, args.speakers, args.clip_width, args.lines);
+                return walk::run(assets, def, start, phone, args.mcp_port, show);
             }
             Err(e) => {
                 eprintln!("ошибка сцены: {e}");

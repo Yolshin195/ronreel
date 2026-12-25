@@ -52,6 +52,10 @@ impl Walker {
 #[derive(Component)]
 pub struct Player;
 
+/// Персонажем человека сейчас управляет сценарий: клавиши ждут.
+#[derive(Component, Default)]
+pub struct Led;
+
 /// Чего хочет игрок в этом кадре.
 #[derive(Resource, Default, Debug)]
 pub struct PlayerInput {
@@ -120,7 +124,7 @@ pub fn spawn_walker(commands: &mut Commands, configs: &mut Assets<MovesConfig>, 
 }
 
 /// Клавиши человека — такие же желания персонажа, как и любые другие.
-fn obey_keys(input: Res<PlayerInput>, mut q: Query<&mut Walker, With<Player>>) {
+fn obey_keys(input: Res<PlayerInput>, mut q: Query<&mut Walker, (With<Player>, Without<Led>)>) {
     for mut w in &mut q {
         w.walk = if input.seated { Vec2::ZERO } else { input.walk };
         w.run = input.run;

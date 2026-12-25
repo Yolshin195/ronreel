@@ -16,5 +16,5 @@ pub mod walk;
 
 pub use home::{CampSource, HomePlugin};
 pub use physics::{HomePhysicsPlugin, Layer};
-pub use player::{spawn_player, spawn_walker, Player, PlayerInput, PlayerPlugin, Walker};
+pub use player::{Led, spawn_player, spawn_walker, Player, PlayerInput, PlayerPlugin, Walker};
 pub use walk::WalkPlugin;

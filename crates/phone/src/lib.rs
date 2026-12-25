@@ -162,6 +162,14 @@ struct Rolling {
     lines: Vec<(f64, Arc<Clip>)>,
 }
 
+/// Кадр: где объектив, куда смотрит и угол по вертикали, градусы.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Frame {
+    pub eye: Vec3,
+    pub look: Vec3,
+    pub fov: f32,
+}
+
 /// Очередь разговора.
 #[derive(Debug, Clone)]
 pub enum Cue {
@@ -177,6 +185,8 @@ pub struct Line {
     pub text: String,
     pub clip: Option<Arc<Clip>>,
     pub after_pause: bool,
+    /// Сколько держать субтитр, если голоса нет.
+    pub seconds: Option<f32>,
 }
 
 struct Playing {
@@ -217,6 +227,8 @@ pub struct Camcorder {
     hand: Vec3,
     /// Поставить камеру сразу, без плавного перехода.
     snap: bool,
+    /// Кадр ставит режиссёр (сценарий), а не штатив и не рука.
+    staged: Option<Frame>,
     film: Phase,
     /// Последнее сообщение человеку и до какой секунды его показывать.
     note: (String, f64),
@@ -286,6 +298,40 @@ impl Camcorder {
         }
     }
 
+    /// Что видит камера сейчас.
+    pub fn frame(&self) -> Frame {
+        Frame { eye: self.eye, look: self.look, fov: self.fov }
+    }
+
+    /// Поставить кадр самому; `None` — телефон снова снимает как умеет.
+    pub fn stage(&mut self, frame: Option<Frame>) {
+        self.staged = frame;
+    }
+
+    pub fn phase(&self) -> &'static str {
+        match &self.film {
+            Phase::Idle => "idle",
+            Phase::Countdown { .. } => "countdown",
+            Phase::Rolling(_) => "recording",
+            Phase::Saving(_) => "saving",
+        }
+    }
+
+    /// Что не получилось в последний раз.
+    pub fn trouble(&self) -> Option<&str> {
+        self.error.as_deref()
+    }
+
+    /// Последний готовый ролик.
+    pub fn clip(&self) -> Option<PathBuf> {
+        self.done.as_ref().map(|d| d.path.clone())
+    }
+
+    /// Ждёт ли `who` своей реплики или уже говорит.
+    pub fn speaks(&self, who: &str) -> bool {
+        self.playing.iter().any(|p| p.line.actor == who) || self.queue.iter().any(|c| matches!(c, Cue::Say(l) if l.actor == who))
+    }
+
     /// Где телефон сейчас.
     pub fn place(&self) -> Vec3 {
         self.eye
@@ -294,11 +340,11 @@ impl Camcorder {
     /// Состояние для MCP.
     pub fn status(&self) -> Value {
         let r = |v: Vec3| json!([round(v.x), round(v.y), round(v.z)]);
-        let (phase, seconds) = match &self.film {
-            Phase::Idle => ("idle", None),
-            Phase::Countdown { left, .. } => ("countdown", Some(*left as f64)),
-            Phase::Rolling(k) => ("recording", Some(k.next as f64 / FPS as f64)),
-            Phase::Saving(_) => ("saving", None),
+        let phase = self.phase();
+        let seconds = match &self.film {
+            Phase::Countdown { left, .. } => Some(*left as f64),
+            Phase::Rolling(k) => Some(k.next as f64 / FPS as f64),
+            _ => None,
         };
         json!({
             "phase": phase,
@@ -426,6 +472,7 @@ fn setup(
         fov: 45.0,
         hand: Vec3::ZERO,
         snap: true,
+        staged: None,
         film: Phase::Idle,
         note: (String::new(), 0.0),
         error: None,
@@ -705,7 +752,9 @@ fn listen(mut cam: ResMut<Camcorder>, time: Res<Time<Real>>, mut voices: Query<(
     voice &= cam.playing.is_empty() || !matches!(cam.mic(), Some(Mic::Device { .. })) || level > 0.03;
     cam.human_voice = voice;
     let target = if voice { 0.35 + 0.65 * sound::loudness(level) } else { 0.0 };
-    for (_, mut w) in voices.iter_mut().filter(|v| v.0.human) {
+    // за героя говорит сценарий — губы ведёт реплика
+    let read = cam.human().is_some_and(|h| cam.playing.iter().any(|p| p.line.actor == h));
+    for (_, mut w) in voices.iter_mut().filter(|v| v.0.human && !read) {
         let next = w.voice + (target - w.voice) * (dt * if voice { 9.0 } else { 4.0 }).min(1.0);
         w.voice = if next < 0.01 { 0.0 } else { next };
     }
@@ -746,11 +795,12 @@ fn speak(mut cam: ResMut<Camcorder>, options: Res<Options>, time: Res<Time<Real>
             }
         }
         // Без голоса субтитр висит, пока его читают.
-        let seconds = line.clip.as_ref().map_or(1.0 + line.text.chars().count() as f64 * 0.06, |c| c.seconds() as f64);
+        let read = line.seconds.map_or(1.0 + line.text.chars().count() as f64 * 0.06, f64::from);
+        let seconds = line.clip.as_ref().map_or(read, |c| c.seconds() as f64);
         let subtitles = rules::subtitles(&line.text, 44);
         cam.playing.push(Playing { line, seconds, since: now, subtitles });
     }
-    for (who, mut v) in voices.iter_mut().filter(|v| !v.0.human) {
+    for (who, mut v) in voices.iter_mut().filter(|v| !v.0.human || cam.playing.iter().any(|p| p.line.actor == v.0.name)) {
         let level = cam.playing.iter().find(|p| p.line.actor == who.name).map_or(0.0, |p| {
             let t = (now - p.since + PICTURE_LAG) as f32;
             p.line.clip.as_ref().map_or(0.4 + 0.3 * (t * 11.0).sin(), |c| c.level_at(t))
@@ -879,7 +929,7 @@ fn aim_camera(
         } else if h.human || heads.is_empty() {
             view = Some(h.gaze);
         }
-    } else if cam.mode == CamMode::Fly {
+    } else if cam.mode == CamMode::Fly && cam.staged.is_none() {
         let subject = match &cam.aim {
             Aim::Actor(n) => cam.who(n),
             _ => cam.cast.first(),
@@ -895,7 +945,9 @@ fn aim_camera(
         }
     }
 
-    if let Some(dir) = view {
+    if let Some(f) = cam.staged {
+        (cam.eye, cam.look, cam.fov) = (f.eye, f.look, f.fov);
+    } else if let Some(dir) = view {
         let fov = match cam.size {
             ShotSize::Close => 28.0,
             ShotSize::Medium => 48.0,
