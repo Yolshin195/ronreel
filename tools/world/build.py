@@ -98,8 +98,12 @@ def map_ron():
     fx,fy=FIRE; it+=[('ball_play',fx-2.6,fy+.9,g1(fx-2.6,fy+.9)+.15),('crate',-6.6,-1.2,g1(-6.6,-1.2)+.23)]
     lx,ly=fx-1.48,fy-.85
     seat=lambda k,l,x,y,ex,ey,ez,yaw,ox,oy:f'        (key: "{k}", label: "{l}", kind: Sit, at: {P(x,y,g1(x,y))}, eye: {P(ex,ey,ez)}, yaw: {yaw}, pitch: -8, exit: {P(ox,oy,g1(ox,oy))}, reach: 1.4),\n'
+    chairs=[]                                               # два кресла у костра: в них сидят перед телефоном
+    for k,l,cx,cy in(('chair_left','Сесть в левое кресло',-1.77,-1.78),('chair_right','Сесть в правое кресло',-.83,-1.32)):
+        z0=g1(cx,cy); a=math.radians(26); fx_,fy_=math.sin(a),-math.cos(a)
+        it.append(('camp_chair',cx,cy,z0,26)); chairs.append(f'        (key: "{k}", label: "{l}", kind: Sit, at: {P(cx,cy,z0)}, eye: {P(cx+.02*fx_,cy+.02*fy_,z0+1.16)}, yaw: -154, pitch: -4, exit: {P(cx+.75*fx_,cy+.75*fy_,g1(cx+.75*fx_,cy+.75*fy_))}, reach: 1.3),\n')
     return ('// Собрано tools/world/build.py: дома, вещи и места на большой карте.\n(\n    spawn: '+P(*camp.HERO[:2],camp.hero_z())+f',\n    spawn_yaw: {camp.HERO[2]},\n    homes: [\n        (home: "bus_glade", at: {P(hx,hy,0)}, yaw: {hr}),\n    ],\n    items: [\n'
-        +''.join(f'        (model: "{n}", at: {P(x,y,z)}, yaw: {g.randrange(-5,6)}),\n' for n,x,y,z in it)+'    ],\n    seats: [\n'+seat('log','Сесть у костра',lx,ly,lx,ly,g1(lx,ly)+1.22,-35,lx-.5,ly-.6)+'    ],\n    colliders: [],\n    lights: [],\n)\n')
+        +''.join(f'        (model: "{n}", at: {P(x,y,z)}, yaw: {yaw[0] if yaw else g.randrange(-5,6)}),\n' for n,x,y,z,*yaw in it)+'    ],\n    seats: [\n'+seat('log','Сесть у костра',lx,ly,lx,ly,g1(lx,ly)+1.22,-35,lx-.5,ly-.6)+''.join(chairs)+'    ],\n    colliders: [],\n    lights: [],\n)\n')
 def bus_glade():
     """автобус на поляне: тот же bus.ron, но стол и кресла заставки вместо вещей снаружи и свет заставки"""
     s=open(HOMES+'/bus.ron').read(); a=s.index('    items: ['); b=s.index('    ],',a)

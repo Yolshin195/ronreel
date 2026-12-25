@@ -9,6 +9,7 @@ scene_core = { path = "../scene_core" }
 dusk_world = { path = "../dusk_world" }
 dusk_walk = { path = "../dusk_walk" }
 home_walk = { path = "../home_walk" }
+phone = { path = "../phone" }
 # Кадры (та же версия image, что внутри Bevy) и кодирование GIF.
 image = { version = "0.25", default-features = false }
 gif = "0.14"

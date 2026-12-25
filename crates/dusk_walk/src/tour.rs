@@ -1,5 +1,6 @@
 //! Проверка без человека: `WALK_TOUR="x,z;x,z;…"` — герой сам идёт по точкам
-//! и пишет в журнал, дошёл ли, `@место` — прыжок, `!имя` — кадр в `WALK_OUT`.
+//! и пишет в журнал, дошёл ли, `@место` — прыжок, `!имя` — кадр в `WALK_OUT`,
+//! `#r` — нажать клавишу, `+5` — подождать столько секунд.
 
 use avian3d::prelude::Collisions;
 use bevy::prelude::*;
@@ -17,6 +18,9 @@ pub enum Leg {
     Shot(String),
     /// Посмотреть: поворот и наклон, градусы.
     Look(f32, f32),
+    /// Нажать клавишу-букву.
+    Key(char),
+    Wait(f32),
 }
 
 pub fn parse(s: &str) -> Vec<Leg> {
@@ -28,6 +32,12 @@ pub fn parse(s: &str) -> Vec<Leg> {
             }
             if let Some(k) = p.strip_prefix('!') {
                 return Some(Leg::Shot(k.into()));
+            }
+            if let Some(k) = p.strip_prefix('#') {
+                return k.chars().next().map(Leg::Key);
+            }
+            if let Some(k) = p.strip_prefix('+') {
+                return k.parse().ok().map(Leg::Wait);
             }
             let look = p.strip_prefix('^');
             let (a, b) = look.unwrap_or(p).split_once(',')?;
@@ -65,8 +75,33 @@ impl Plugin for TourPlugin {
             failed: 0,
             frames: (0.0, 0.0, 0),
         })
+        .init_resource::<Finger>()
+        .add_systems(PreUpdate, press.after(bevy::input::InputSystems))
         .add_systems(PostUpdate, tour);
     }
+}
+
+/// Клавиша, которую тур нажмёт в начале следующего кадра.
+#[derive(Resource, Default)]
+struct Finger(Option<KeyCode>);
+
+fn press(mut f: ResMut<Finger>, mut keys: ResMut<ButtonInput<KeyCode>>, mut down: Local<Option<KeyCode>>) {
+    if let Some(k) = down.take() {
+        keys.release(k);
+    }
+    if let Some(k) = f.0.take() {
+        keys.press(k);
+        *down = Some(k);
+    }
+}
+
+fn key(c: char) -> Option<KeyCode> {
+    use KeyCode::*;
+    let all = [
+        KeyA, KeyB, KeyC, KeyD, KeyE, KeyF, KeyG, KeyH, KeyI, KeyJ, KeyK, KeyL, KeyM, KeyN, KeyO, KeyP, KeyQ, KeyR, KeyS, KeyT, KeyU,
+        KeyV, KeyW, KeyX, KeyY, KeyZ,
+    ];
+    all.get((c.to_ascii_lowercase() as usize).checked_sub('a' as usize)?).copied()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -84,7 +119,7 @@ fn tour(
     mut go: MessageWriter<GoTo>,
     mut exit: MessageWriter<AppExit>,
     mut cam: Query<&mut Camera, With<crate::view::WalkCamera>>,
-    (hits, who, names): (Collisions, Query<Entity, With<Player>>, Query<(Option<&Name>, Option<&ChildOf>, &GlobalTransform)>),
+    (hits, mut finger, who, names): (Collisions, ResMut<Finger>, Query<Entity, With<Player>>, Query<(Option<&Name>, Option<&ChildOf>, &GlobalTransform)>),
 ) {
     let Ok(mut cam) = cam.single_mut() else { return };
     // между кадрами не рисуем: проверка идёт быстро и без видеокарты
@@ -117,6 +152,14 @@ fn tour(
             input.pitch = pitch.to_radians();
             t.wait += 1;
             t.wait > 20
+        }
+        Leg::Key(c) => {
+            finger.0 = key(*c);
+            true
+        }
+        Leg::Wait(s) => {
+            t.time += time.delta_secs();
+            t.time > *s
         }
         Leg::Shot(name) => {
             cam.is_active = true;
@@ -178,7 +221,7 @@ mod tests {
 
     #[test]
     fn tour_is_read_in_order() {
-        let t = parse("@town; 1,-2 ;^90,-5;!вид");
-        assert_eq!(t, vec![Leg::Jump("town".into()), Leg::To(Vec2::new(1.0, -2.0)), Leg::Look(90.0, -5.0), Leg::Shot("вид".into())]);
+        let t = parse("@town; 1,-2 ;^90,-5;!вид;#r;+2.5");
+        assert_eq!(t, vec![Leg::Jump("town".into()), Leg::To(Vec2::new(1.0, -2.0)), Leg::Look(90.0, -5.0), Leg::Shot("вид".into()), Leg::Key('r'), Leg::Wait(2.5)]);
     }
 }

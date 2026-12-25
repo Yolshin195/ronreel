@@ -23,6 +23,7 @@ mod script;
 mod shots;
 mod sky;
 mod walk;
+mod walk_phone;
 
 use bevy::prelude::*;
 
@@ -45,10 +46,21 @@ struct Args {
     script: Option<String>,
     /// Файл, открытый в панели при старте (`--edit scripts/evening.rhai`).
     edit: Option<String>,
+    /// Чем говорит Claude на прогулке (`--voice piper|mac|off|"команда {out}"`).
+    voice: Option<String>,
+    /// Какой микрофон пишет телефон (часть имени, `off` или `file:голос.wav`).
+    mic: Option<String>,
+    /// Звук из динамиков, без наушников: глушить микрофон, пока говорит Claude.
+    speakers: bool,
+    /// Ширина ролика (1080; 720, если компьютер не успевает).
+    clip_width: u32,
+    /// Готовые реплики Claude для ролика: `--lines файл.txt`.
+    lines: Option<String>,
 }
 
 fn parse_args() -> Args {
-    let mut a = Args { scenario: None, play: None, walk: None, player: None, vertical: false, mcp_port: Some(8765), script: None, edit: None };
+    let mut a = Args { scenario: None, play: None, walk: None, player: None, vertical: false, mcp_port: Some(8765), script: None, edit: None,
+        voice: None, mic: None, speakers: false, clip_width: 1080, lines: None };
     if let Some(p) = std::env::var("SCENE_MCP_PORT").ok().and_then(|p| p.parse().ok()) {
         a.mcp_port = Some(p);
     }
@@ -71,6 +83,11 @@ fn parse_args() -> Args {
             "--no-mcp" => a.mcp_port = None,
             "--script" => a.script = it.next(),
             "--edit" => a.edit = it.next(),
+            "--voice" => a.voice = it.next(),
+            "--mic" => a.mic = it.next(),
+            "--speakers" => a.speakers = true,
+            "--clip" => a.clip_width = it.next().and_then(|p| p.parse().ok()).unwrap_or(1080),
+            "--lines" => a.lines = it.next(),
             _ => a.scenario = Some(x),
         }
     }
@@ -82,7 +99,10 @@ fn main() {
     let args = parse_args();
     if let Some(start) = args.walk {
         match scene_core::SceneDef::load(&scene_core::set::scene_path(std::path::Path::new(&assets), "dusk")) {
-            Ok(def) => return walk::run(assets, def, start),
+            Ok(def) => {
+                let phone = walk_phone::options(&assets, args.voice, args.mic, args.speakers, args.clip_width, args.lines);
+                return walk::run(assets, def, start, phone);
+            }
             Err(e) => {
                 eprintln!("ошибка сцены: {e}");
                 std::process::exit(1);

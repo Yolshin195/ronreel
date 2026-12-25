@@ -17,7 +17,7 @@ use crate::scene::{srgb, v3};
 const FONT: &str = "fonts/DejaVuSans.ttf";
 
 /// Окно прогулки. Размер — `WALK_SIZE=1280x720`.
-pub fn run(assets: String, def: SceneDef, start: Option<String>) {
+pub fn run(assets: String, def: SceneDef, start: Option<String>, phone: phone::Options) {
     let size = std::env::var("WALK_SIZE").ok().and_then(|s| {
         let (w, h) = s.split_once('x')?;
         Some((w.parse().ok()?, h.parse().ok()?))
@@ -39,7 +39,7 @@ pub fn run(assets: String, def: SceneDef, start: Option<String>) {
     .insert_resource(GlobalAmbientLight { brightness: def.ambient, ..default() })
     .insert_resource(crate::look::shadow_map())
     .insert_resource(StateFont(FONT.into()))
-    .insert_resource(View { third: std::env::var("WALK_FIRST").is_err(), ..default() })
+    .insert_resource(View { third: std::env::var("WALK_FIRST").is_err(), body_layer: phone::BODY_LAYER, ..default() })
     .insert_resource(Def(def))
     .add_plugins((
         HomePhysicsPlugin,
@@ -49,6 +49,7 @@ pub fn run(assets: String, def: SceneDef, start: Option<String>) {
         DuskWorldPlugin { root: format!("worlds/{world}") },
         DuskWalkPlugin { root: format!("worlds/{world}"), start },
     ))
+    .add_plugins(crate::walk_phone::WalkPhonePlugin(phone))
     .add_systems(Startup, light_and_camera);
     if !test {
         app.add_plugins(hud::HudPlugin { font: FONT.into() });
@@ -59,7 +60,7 @@ pub fn run(assets: String, def: SceneDef, start: Option<String>) {
 }
 
 #[derive(Resource)]
-struct Def(SceneDef);
+pub struct Def(pub SceneDef);
 
 fn light_and_camera(mut commands: Commands, def: Res<Def>) {
     for l in &def.0.lights {

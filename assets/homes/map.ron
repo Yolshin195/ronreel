@@ -21,9 +21,13 @@
         (model: "barrel", at: (120.82, -42.405, -131.24), yaw: -3),
         (model: "ball_play", at: (-3.95, 0.041, 2.1), yaw: -5),
         (model: "crate", at: (-6.6, 0.186, 1.2), yaw: 5),
+        (model: "camp_chair", at: (-1.77, 0.0, 1.78), yaw: 26),
+        (model: "camp_chair", at: (-0.83, 0.0, 1.32), yaw: 26),
     ],
     seats: [
         (key: "log", label: "Сесть у костра", kind: Sit, at: (-2.83, 0.013, 3.85), eye: (-2.83, 1.233, 3.85), yaw: -35, pitch: -8, exit: (-3.33, 0.066, 4.45), reach: 1.4),
+        (key: "chair_left", label: "Сесть в левое кресло", kind: Sit, at: (-1.77, 0.0, 1.78), eye: (-1.761, 1.16, 1.798), yaw: -154, pitch: -4, exit: (-1.441, 0.0, 2.454), reach: 1.3),
+        (key: "chair_right", label: "Сесть в правое кресло", kind: Sit, at: (-0.83, 0.0, 1.32), eye: (-0.821, 1.16, 1.338), yaw: -154, pitch: -4, exit: (-0.501, 0.0, 1.994), reach: 1.3),
     ],
     colliders: [],
     lights: [],
