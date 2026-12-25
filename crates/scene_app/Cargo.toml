@@ -8,6 +8,7 @@ description = "Проигрыватель сценария на Bevy"
 scene_core = { path = "../scene_core" }
 dusk_world = { path = "../dusk_world" }
 dusk_walk = { path = "../dusk_walk" }
+companion = { path = "../companion" }
 home_walk = { path = "../home_walk" }
 # Кадры (та же версия image, что внутри Bevy) и кодирование GIF.
 image = { version = "0.25", default-features = false, features = ["jpeg"] }

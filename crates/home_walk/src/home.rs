@@ -305,7 +305,11 @@ fn on_model_ready(
     names: Query<(&Name, &Transform)>,
     doors: Query<(Entity, &DoorNode)>,
     mut toggles: Query<(&mut Toggle, &ChildOf)>,
+    people: Query<(), With<crate::figure::FigureModel>>,
 ) {
+    if people.contains(ready.entity) {
+        return; // люди не часть лагеря: его готовность их не ждёт
+    }
     loading.ready += 1;
     let Ok(shell) = shells.get(ready.entity) else { return };
     for e in children.iter_descendants(ready.entity) {

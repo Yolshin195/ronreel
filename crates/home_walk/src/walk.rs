@@ -53,7 +53,7 @@ impl Plugin for WalkPlugin {
                 Update,
                 (spawn_hero, read_keys, read_touches, find_focus, act, carry, turn_wheel, move_eyes).chain(),
             )
-            .add_systems(PostUpdate, hold_seated.before(TransformSystems::Propagate));
+            .add_systems(PostUpdate, (share_seat, hold_seated).chain().before(TransformSystems::Propagate));
     }
 }
 
@@ -135,6 +135,7 @@ fn read_touches(touches: Res<Touches>, windows: Query<&Window>, mut f: ResMut<Fi
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn find_focus(
     seated: Res<Seated>,
     held: Res<Held>,
@@ -144,6 +145,8 @@ fn find_focus(
     toggles: Query<&Toggle>,
     names: Query<&Name>,
     loose: Query<&LooseItem>,
+    others: Query<&Walker, Without<Player>>,
+    parents: Query<&ChildOf>,
     space: SpatialQuery,
     mut focus: ResMut<Focus>,
 ) {
@@ -173,6 +176,11 @@ fn find_focus(
         let at = gt.translation();
         let flat = (at - p).with_y(0.0);
         if flat.length() > reach.0 || (at.y - feet.y).abs() > 2.6 || (matches!(spot, Spot::Seat(_)) && (at.y - feet.y).abs() > 0.7) {
+            continue;
+        }
+        if let (Spot::Seat(s), Ok(p)) = (spot, parents.get(e))
+            && others.iter().any(|w| w.sits_on(&s.key, p.parent()))
+        {
             continue;
         }
         // то, на что смотрим, важнее того, что ближе
@@ -264,12 +272,23 @@ fn act(
     }
 }
 
-/// Сидящий герой едет вместе с домом.
-fn hold_seated(seated: Res<Seated>, homes: Query<&GlobalTransform, Without<Player>>, mut player: Query<&mut Transform, With<Player>>) {
-    if let (Some((s, home)), Ok(mut p)) = (&seated.0, player.single_mut())
-        && let Ok(h) = homes.get(*home)
+/// Место героя видно и остальным: занятое второй раз не предложат.
+fn share_seat(seated: Res<Seated>, mut player: Query<&mut Walker, With<Player>>) {
+    if let Ok(mut w) = player.single_mut()
+        && w.seat.as_ref().map(|s| (&s.0.key, s.1)) != seated.0.as_ref().map(|s| (&s.0.key, s.1))
     {
-        p.translation = h.transform_point(v(s.eye)) - Vec3::Y * EYE;
+        w.seat = seated.0.clone();
+    }
+}
+
+/// Кто сидит, едет вместе с домом.
+fn hold_seated(homes: Query<&GlobalTransform, Without<Walker>>, mut walkers: Query<(&Walker, &mut Transform)>) {
+    for (w, mut p) in &mut walkers {
+        if let Some((s, home)) = &w.seat
+            && let Ok(h) = homes.get(*home)
+        {
+            p.translation = h.transform_point(v(s.eye)) - Vec3::Y * EYE;
+        }
     }
 }
 

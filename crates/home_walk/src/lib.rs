@@ -5,6 +5,7 @@
 //! Физика — `avian3d` (движок, сделанный для Bevy), ходьба — `bevy-tnua`.
 
 pub mod data;
+pub mod figure;
 pub mod home;
 pub mod hud;
 pub mod physics;
@@ -15,5 +16,5 @@ pub mod walk;
 
 pub use home::{CampSource, HomePlugin};
 pub use physics::{HomePhysicsPlugin, Layer};
-pub use player::{spawn_player, Player, PlayerInput, PlayerPlugin};
+pub use player::{spawn_player, spawn_walker, Player, PlayerInput, PlayerPlugin, Walker};
 pub use walk::WalkPlugin;

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/scene_core", "crates/scene_app", "crates/home_walk", "crates/dusk_world", "crates/dusk_walk", "crates/home_drive"]
+members = ["crates/scene_core", "crates/scene_app", "crates/home_walk", "crates/dusk_world", "crates/dusk_walk", "crates/home_drive", "crates/companion"]
 # `cargo run --release` из корня запускает проигрыватель.
 default-members = ["crates/scene_app"]
 

@@ -14,7 +14,8 @@ use bevy::prelude::*;
 use dusk_world::WorldReady;
 use home_walk::home::Loading;
 use home_walk::player::FLOAT;
-use home_walk::Player;
+use home_walk::figure::FigurePlugin;
+use home_walk::{Player, Walker};
 use serde::Deserialize;
 
 /// `assets/worlds/<мир>/walk.ron`, пишет `tools/world/build.py`.
@@ -65,12 +66,12 @@ impl Plugin for DuskWalkPlugin {
                 c.insert_resource(Source(s.load(format!("{root}/dusk.walk.ron")), start.clone()));
             })
             .add_systems(Update, (wait_for_ground, read_def.run_if(not(resource_exists::<Walk>)), go_to, keep_on_map).chain())
-            .add_plugins((homes::MapHomesPlugin, solid::SolidPlugin, view::ViewPlugin, hud::StatePlugin, tour::TourPlugin));
+            .add_plugins((FigurePlugin, homes::MapHomesPlugin, solid::SolidPlugin, view::ViewPlugin, hud::StatePlugin, tour::TourPlugin));
     }
 }
 
-/// Герой появляется раньше карты: пусть подождёт, а не падает.
-fn wait_for_ground(mut commands: Commands, new: Query<Entity, Added<Player>>) {
+/// Персонаж появляется раньше твёрдой земли: пусть подождёт, а не падает.
+fn wait_for_ground(mut commands: Commands, new: Query<Entity, Added<Walker>>) {
     for e in &new {
         commands.entity(e).insert((RigidBodyDisabled, Visibility::default()));
     }

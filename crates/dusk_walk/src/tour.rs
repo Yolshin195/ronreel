@@ -1,5 +1,7 @@
 //! Проверка без человека: `WALK_TOUR="x,z;x,z;…"` — герой сам идёт по точкам
-//! и пишет в журнал, дошёл ли, `@место` — прыжок, `!имя` — кадр в `WALK_OUT`.
+//! и пишет в журнал, дошёл ли, `@место` — прыжок, `!имя` — кадр в `WALK_OUT`,
+//! `+имя` — кадр на ходу, `e` — действие (сесть, открыть), `^поворот,наклон` —
+//! взгляд, `*x,y,z,поворот,наклон` — смотреть со стороны (`*` — вернуться).
 
 use avian3d::prelude::Collisions;
 use bevy::prelude::*;
@@ -15,6 +17,10 @@ pub enum Leg {
     To(Vec2),
     Jump(String),
     Shot(String),
+    Stride(String),
+    Act,
+    /// Камера со стороны: где, поворот и наклон. `None` — обратно к герою.
+    Watch(Option<[f32; 5]>),
     /// Посмотреть: поворот и наклон, градусы.
     Look(f32, f32),
 }
@@ -28,6 +34,16 @@ pub fn parse(s: &str) -> Vec<Leg> {
             }
             if let Some(k) = p.strip_prefix('!') {
                 return Some(Leg::Shot(k.into()));
+            }
+            if let Some(k) = p.strip_prefix('+') {
+                return Some(Leg::Stride(k.into()));
+            }
+            if p == "e" {
+                return Some(Leg::Act);
+            }
+            if let Some(k) = p.strip_prefix('*') {
+                let v: Vec<f32> = k.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+                return Some(Leg::Watch(v.try_into().ok()));
             }
             let look = p.strip_prefix('^');
             let (a, b) = look.unwrap_or(p).split_once(',')?;
@@ -81,7 +97,7 @@ fn tour(
     mut view: ResMut<View>,
     mut input: ResMut<PlayerInput>,
     player: Query<&Transform, With<Player>>,
-    mut go: MessageWriter<GoTo>,
+    (mut go, mut acts): (MessageWriter<GoTo>, MessageWriter<home_walk::walk::Act>),
     mut exit: MessageWriter<AppExit>,
     mut cam: Query<&mut Camera, With<crate::view::WalkCamera>>,
     (hits, who, names): (Collisions, Query<Entity, With<Player>>, Query<(Option<&Name>, Option<&ChildOf>, &GlobalTransform)>),
@@ -117,6 +133,32 @@ fn tour(
             input.pitch = pitch.to_radians();
             t.wait += 1;
             t.wait > 20
+        }
+        Leg::Stride(name) => {
+            cam.is_active = true;
+            input.walk = Vec2::Y;
+            t.wait += 1;
+            if t.wait == 14 {
+                commands.spawn(Screenshot::primary_window()).observe(save_to_disk(format!("{}/{name}.png", t.out)));
+            }
+            t.wait > 18
+        }
+        Leg::Act => {
+            if t.wait == 0 {
+                acts.write(home_walk::walk::Act);
+            }
+            t.wait += 1;
+            t.wait > 20
+        }
+        Leg::Watch(v) => {
+            view.fly = v.is_some();
+            if let Some([x, y, z, yaw, pitch]) = v {
+                view.at = Vec3::new(*x, *y, *z);
+                view.gaze = Some((yaw.to_radians(), pitch.to_radians()));
+            } else {
+                view.gaze = None;
+            }
+            true
         }
         Leg::Shot(name) => {
             cam.is_active = true;
@@ -165,7 +207,7 @@ fn tour(
         t.wait = 0;
         t.time = 0.0;
         t.best = f32::MAX;
-        if matches!(leg, Leg::To(_)) {
+        if matches!(leg, Leg::To(_) | Leg::Stride(_)) {
             input.walk = Vec2::ZERO;
             input.run = false;
         }
@@ -178,6 +220,7 @@ mod tests {
 
     #[test]
     fn tour_is_read_in_order() {
+        assert_eq!(parse("e;*1,2,3,4,5;*"), vec![Leg::Act, Leg::Watch(Some([1.0, 2.0, 3.0, 4.0, 5.0])), Leg::Watch(None)]);
         let t = parse("@town; 1,-2 ;^90,-5;!вид");
         assert_eq!(t, vec![Leg::Jump("town".into()), Leg::To(Vec2::new(1.0, -2.0)), Leg::Look(90.0, -5.0), Leg::Shot("вид".into())]);
     }
