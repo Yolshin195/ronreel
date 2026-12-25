@@ -180,6 +180,14 @@ impl Scripts {
         let a = op.clone();
         engine.register_fn("cam_take", move |actor: &str| a(actor, CamOp::Take));
         let a = op.clone();
+        engine.register_fn("phone_pocket", move |actor: &str| a(actor, CamOp::Pocket));
+        let a = op.clone();
+        engine.register_fn("cam_lens", move |lens: &str| a("camera", CamOp::Lens { front: Some(lens == "front") }));
+        let b = bridge.clone();
+        engine.register_fn("take_photo", move || -> Res<String> {
+            Ok(b.keep_photo().map_err(err)?["path"].as_str().unwrap_or("").to_string())
+        });
+        let a = op.clone();
         engine.register_fn("cam_place", move |actor: &str| a(actor, CamOp::Place { at: None }));
         let a = op.clone();
         engine.register_fn("cam_place", move |actor: &str, at: &str| a(actor, CamOp::Place { at: Some(at.into()) }));

@@ -307,8 +307,9 @@ fn main() {
     if let Some(live) = live {
         let root = assets_path.canonicalize().unwrap_or_else(|_| assets_path.clone());
         app.insert_resource(live).add_plugins(live::LivePlugin).add_plugins(camcorder::CamcorderPlugin(camcorder::Options {
-            // Рядом с assets: ronreel/out/clips.
+            // Рядом с assets: ronreel/out.
             out: root.parent().unwrap_or(&root).join("out").join("clips"),
+            photos: root.parent().unwrap_or(&root).join("out").join("photos"),
             mic: args.mic.clone().unwrap_or_default(),
             speakers: args.speakers,
             width: args.clip_width,

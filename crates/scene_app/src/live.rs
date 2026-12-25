@@ -291,6 +291,8 @@ fn keyboard(
     rigs: Query<&CameraRig>,
     mut actors: Query<(&mut Transform, &mut Stance), With<Actor>>,
     egui_input: Option<Res<bevy_egui::input::EguiWantsInput>>,
+    // Щелчок по экрану телефона — не «сесть».
+    phone: Query<(&bevy::ui::RelativeCursorPosition, &InheritedVisibility)>,
 ) {
     let Some(&e) = assets.actors.get(&live.player) else { return };
     let now = player.time;
@@ -298,7 +300,7 @@ fn keyboard(
     let Ok((mut t, mut st)) = actors.get_mut(e) else { return };
     let Ok(rig) = rigs.get(assets.camera) else { return };
 
-    let click = buttons.just_released(MouseButton::Left) && live.dragged < 6.0 && !egui_input.is_some_and(|w| w.wants_any_pointer_input());
+    let click = buttons.just_released(MouseButton::Left) && live.dragged < 6.0 && !phone.iter().any(|(c, v)| v.get() && c.cursor_over()) && !egui_input.is_some_and(|w| w.wants_any_pointer_input());
     if keys.just_pressed(KeyCode::KeyE) || click {
         if busy {
             return;

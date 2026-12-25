@@ -1,16 +1,24 @@
-//! Камера внутри мира (живой режим): штатив, который берут, ставят и
-//! наводят, а он пишет вертикальный ролик с двумя голосами — человека из
-//! микрофона и Claude из программы озвучки.
+//! Телефон внутри мира (живой режим): предмет, который снимает вертикальные
+//! ролики с двумя голосами — человека из микрофона и Claude из программы
+//! озвучки — и фото. Его держат в руке, ставят на штатив, убирают в карман.
+//!
+//! - `mod.rs` — сам предмет: кто держит, куда смотрит, запись и фото;
+//! - `phone.rs` — как он выглядит в мире; `ui.rs` — кнопки и экран в окне;
+//! - `film.rs` — кадры и сборка MP4; `sound.rs` — микрофон, динамики,
+//!   сведение; `voice.rs` — голос Claude.
 //!
 //! Команды (`CamOp`) приходят из режиссёра, поэтому клавиатура, MCP и Rhai
 //! делают одно и то же. Снимает вторая камера Bevy в текстуру: окно человека
 //! остаётся его собственным видом, служебных надписей в ролике нет.
 //!
 //! Часы одни — `Time<Real>`: от начала записи по ним ставятся на место
-//! кадры, голос из микрофона и реплики Claude.
+//! кадры, голос из микрофона и реплики Claude. Файлы остаются на компьютере
+//! человека (`out/clips`, `out/photos`), никуда не отправляются.
 
 pub mod film;
+pub mod phone;
 pub mod sound;
+pub mod ui;
 pub mod voice;
 
 use bevy::app::AppExit;
@@ -21,7 +29,6 @@ use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
 use bevy::time::Real;
 use scene_core::camcorder::{self, CamMode, CamOp, PauseGate, ShotSize, Subtitle};
 use scene_core::director::CAMERA_POINT;
-use scene_core::Action;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -41,8 +48,6 @@ use sound::{Clip, Mic, Speaker, VoiceDetector};
 const TRIPOD: f32 = 1.35;
 /// Голова над точкой актёра-человечка.
 const HEAD: f32 = 1.35;
-/// Размер видоискателя в углу окна.
-const FINDER: (f32, f32) = (180.0, 320.0);
 /// Отсчёт перед записью по умолчанию.
 const COUNTDOWN: f32 = 3.0;
 /// Насколько картинка отстаёт от звука, с.
@@ -50,11 +55,20 @@ const PICTURE_LAG: f64 = 0.02;
 /// Самый длинный ролик: чтобы забытая запись не заняла диск.
 const LIMIT: f64 = 600.0;
 
+/// Что открыто на телефоне. Новое приложение — новый вариант.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PhoneApp {
+    Home,
+    Camera,
+}
+
 /// Настройки запуска.
 #[derive(Resource, Clone)]
 pub struct Options {
     /// Папка готовых роликов.
     pub out: PathBuf,
+    /// Папка фото.
+    pub photos: PathBuf,
     /// Микрофон: см. `Mic::open`.
     pub mic: String,
     /// Claude звучит из динамиков, наушников нет.
@@ -110,6 +124,11 @@ struct Playing {
 #[derive(Resource)]
 pub struct Camcorder {
     holder: Option<String>,
+    /// Убран в карман (того, кто держит).
+    pocket: bool,
+    app: PhoneApp,
+    /// Снимает фронтальная камера.
+    front: bool,
     mode: CamMode,
     size: ShotSize,
     aim: Aim,
@@ -131,7 +150,13 @@ pub struct Camcorder {
     inbox: Vec<(String, CamOp)>,
     cues: Vec<Cue>,
     playing: Vec<Playing>,
+    /// Кому показать текущий кадр (Claude смотрит через MCP).
     photos: Vec<Sender<Result<Value, String>>>,
+    /// Сохранить следующий кадр как фото.
+    shoot_photo: bool,
+    saved: Arc<Mutex<Vec<Result<PathBuf, String>>>>,
+    last_photo: Option<PathBuf>,
+    flashed: f64,
     in_flight: Arc<AtomicU32>,
     speaker: Speaker,
     detector: VoiceDetector,
@@ -145,6 +170,10 @@ pub struct Camcorder {
     image: Handle<Image>,
     size_px: UVec2,
 }
+
+/// Кто держит телефон в поднятой руке: вес позы 0..1 и фронталка ли.
+#[derive(Resource, Default)]
+pub struct Holding(pub HashMap<String, (f32, bool)>);
 
 /// Насколько громко сейчас говорит актёр (0..1): рот, жесты, прыжки.
 #[derive(Resource, Default)]
@@ -198,6 +227,9 @@ impl Camcorder {
             "microphone": self.mic().map(Mic::name),
             "human_is_speaking": self.human_voice,
             "held_by": self.holder,
+            "in_pocket": self.pocket,
+            "lens": if self.front { "front" } else { "back" },
+            "last_photo": self.last_photo.as_ref().map(|p| p.display().to_string()),
             "position": r(self.eye),
             "looking_at": r(self.look),
             "aim": match &self.aim {
@@ -234,46 +266,40 @@ impl Plugin for CamcorderPlugin {
         }
         app.insert_resource(self.0.clone())
             .init_resource::<Speaking>()
+            .init_resource::<Holding>()
             .add_systems(Startup, setup.after(crate::scene::setup))
             .add_systems(
                 Update,
-                keyboard
+                (ui::keyboard, ui::tap, ui::resize)
                     .run_if(not(crate::live::ui_keyboard))
                     .after(crate::live::LiveSet)
                     .before(crate::player::tick),
             )
             .add_systems(
                 Update,
-                (operate, listen, speak, roll, aim_camera, shoot, show_prop, show_hud, show_subtitle, move_mouth)
+                (
+                    operate,
+                    listen,
+                    speak,
+                    roll,
+                    aim_camera,
+                    (face_the_shot, raise_hand),
+                    shoot,
+                    keep_photos,
+                    phone::show,
+                    ui::show,
+                    ui::subtitle,
+                    phone::move_mouth,
+                )
                     .chain()
                     .after(crate::scene::camera_rig),
             )
-            .add_systems(Update, size_finder.run_if(not(crate::live::ui_keyboard)))
             .add_systems(Last, finish_on_exit);
     }
 }
 
 #[derive(Component)]
 struct ClipCamera;
-#[derive(Component)]
-struct Prop;
-#[derive(Component)]
-struct Legs;
-#[derive(Component)]
-struct Tally(Handle<StandardMaterial>);
-#[derive(Component)]
-struct Finder;
-#[derive(Component)]
-struct FinderFrame;
-#[derive(Component)]
-struct Hud;
-#[derive(Component)]
-struct SubtitleText;
-#[derive(Component)]
-struct SubtitleBox;
-#[derive(Component)]
-struct Mouth(String);
-
 #[allow(clippy::too_many_arguments)]
 fn setup(
     mut commands: Commands,
@@ -328,115 +354,22 @@ fn setup(
         .id();
     crate::look::apply_to_camera(&mut commands, camera, &spec.def.look, spec.def.background);
 
-    // Штатив с камерой. Объектив чуть позади точки съёмки, поэтому сама
-    // камера в свой кадр не попадает.
-    let mut mat = |c: (f32, f32, f32)| {
-        materials.add(StandardMaterial { base_color: Color::srgb(c.0, c.1, c.2), perceptual_roughness: 0.6, ..default() })
-    };
-    let (dark, metal, tally) = (mat((0.09, 0.1, 0.13)), mat((0.55, 0.57, 0.62)), mat((0.25, 0.05, 0.05)));
-    let part = |commands: &mut Commands, parent, mesh: Handle<Mesh>, m: &Handle<StandardMaterial>, t: Transform| {
-        commands.spawn((Mesh3d(mesh), MeshMaterial3d(m.clone()), t, ChildOf(parent))).id()
-    };
-    let prop = commands.spawn((Prop, Transform::from_translation(eye), Visibility::default())).id();
-    let body = meshes.add(Cuboid::new(0.16, 0.15, 0.24));
-    part(&mut commands, prop, body, &dark, Transform::from_xyz(0.0, 0.0, 0.3));
-    let lens = meshes.add(Cylinder::new(0.055, 0.12));
-    let forward = Quat::from_rotation_x(std::f32::consts::FRAC_PI_2);
-    part(&mut commands, prop, lens, &metal, Transform::from_xyz(0.0, 0.0, 0.13).with_rotation(forward));
-    let lamp = meshes.add(Sphere::new(0.028));
-    let lamp = part(&mut commands, prop, lamp, &tally, Transform::from_xyz(0.05, 0.1, 0.2));
-    commands.entity(lamp).insert(Tally(tally.clone()));
-    // Ноги не наклоняются вместе с камерой, поэтому отдельно.
-    let legs = commands.spawn((Legs, Transform::from_translation(eye), Visibility::default())).id();
-    let leg = meshes.add(Cylinder::new(0.014, 1.36));
-    for k in 0..3 {
-        let a = std::f32::consts::TAU * k as f32 / 3.0;
-        let tilt = Quat::from_rotation_y(a) * Quat::from_rotation_x(-0.2);
-        let mid = Vec3::Y * -0.08 + tilt * Vec3::new(0.0, -0.66, 0.0);
-        part(&mut commands, legs, leg.clone(), &dark, Transform::from_translation(mid).with_rotation(tilt));
-    }
-
-    // Рот тем, у кого тело без скелета (куб): открывается по громкости.
-    let mouth_mesh = meshes.add(Sphere::new(0.5));
-    let mouth_mat = mat((0.05, 0.09, 0.12));
+    phone::spawn(&mut commands, &mut meshes, &mut materials, image.clone(), eye);
     for (a, _, _, children, rigged, skin) in &actors {
         if rigged || skin || a.0 == live.player {
             continue;
         }
         for body in children.iter().filter(|c| bodies.contains(*c)) {
-            commands.spawn((
-                Mouth(a.0.clone()),
-                Mesh3d(mouth_mesh.clone()),
-                MeshMaterial3d(mouth_mat.clone()),
-                Transform::from_xyz(0.0, -0.08, 0.25).with_scale(Vec3::new(0.11, 0.012, 0.02)),
-                ChildOf(body),
-            ));
+            phone::add_mouth(&mut commands, &mut meshes, &mut materials, body, &a.0);
         }
     }
-
-    // Окно: видоискатель справа вверху и строка состояния.
-    commands
-        .spawn((
-            FinderFrame,
-            Node {
-                position_type: PositionType::Absolute,
-                right: Val::Px(12.0),
-                top: Val::Px(12.0),
-                border: UiRect::all(Val::Px(3.0)),
-                border_radius: BorderRadius::all(Val::Px(8.0)),
-                ..default()
-            },
-            BorderColor::all(Color::srgb(0.9, 0.9, 0.95)),
-            BackgroundColor(Color::BLACK),
-        ))
-        .with_children(|p| {
-            p.spawn((Finder, ImageNode::new(image.clone()), Node { width: Val::Px(FINDER.0), height: Val::Px(FINDER.1), ..default() }));
-        });
-    commands.spawn((
-        Hud,
-        Text::new(""),
-        TextFont::from(assets.font.clone()).with_font_size(16.0),
-        TextColor(Color::WHITE),
-        BackgroundColor(Color::srgba(0.05, 0.06, 0.1, 0.6)),
-        Node {
-            position_type: PositionType::Absolute,
-            left: Val::Px(10.0),
-            top: Val::Px(10.0),
-            max_width: Val::Percent(70.0),
-            padding: UiRect::all(Val::Px(8.0)),
-            ..default()
-        },
-    ));
-    // Субтитр — только в ролике.
-    commands
-        .spawn((
-            SubtitleBox,
-            UiTargetCamera(camera),
-            Node {
-                position_type: PositionType::Absolute,
-                width: Val::Percent(100.0),
-                // Нижние 35% кадра и края Reels, TikTok и Shorts закрывают
-                // подписью и кнопками, поэтому субтитр выше и уже.
-                bottom: Val::Percent(37.0),
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
-            Visibility::Hidden,
-        ))
-        .with_children(|p| {
-            p.spawn((
-                SubtitleText,
-                Text::new(""),
-                TextFont::from(assets.font.clone()),
-                TextColor(Color::WHITE),
-                TextLayout::justify(Justify::Center),
-                BackgroundColor(Color::srgba(0.04, 0.05, 0.09, 0.72)),
-                Node { max_width: Val::Percent(74.0), ..default() },
-            ));
-        });
+    ui::spawn(&mut commands, &assets, image.clone(), camera);
 
     commands.insert_resource(Camcorder {
         holder: None,
+        pocket: false,
+        app: PhoneApp::Camera,
+        front: false,
         mode: CamMode::default(),
         size: ShotSize::default(),
         aim: Aim::Both,
@@ -455,6 +388,10 @@ fn setup(
         cues: vec![],
         playing: vec![],
         photos: vec![],
+        shoot_photo: false,
+        saved: Arc::default(),
+        last_photo: None,
+        flashed: -1.0,
         in_flight: Arc::default(),
         speaker: Speaker::default(),
         detector: VoiceDetector::default(),
@@ -468,51 +405,11 @@ fn setup(
     });
 }
 
-/// C — взять или поставить, R — запись, G — кого снимать, M — как камера
-/// двигается, Z — крупность.
-fn keyboard(
-    keys: Res<ButtonInput<KeyCode>>,
-    cam: Res<Camcorder>,
-    mut live: ResMut<Live>,
-    mut player: ResMut<Player>,
-    actors: Query<&Actor>,
-    time: Res<Time<Real>>,
-    mut commands: Commands,
-) {
-    let me = live.player.clone();
-    let op = if keys.just_pressed(KeyCode::KeyC) {
-        if cam.holder.as_deref() == Some(&me) { CamOp::Place { at: None } } else { CamOp::Take }
-    } else if keys.just_pressed(KeyCode::KeyR) {
-        if matches!(cam.film, Phase::Idle) { CamOp::Start { countdown: None } } else { CamOp::Stop }
-    } else if keys.just_pressed(KeyCode::KeyG) {
-        // оба → по одному → снова оба
-        let mut names: Vec<String> = actors.iter().map(|a| a.0.clone()).collect();
-        names.sort();
-        let i = match &cam.aim {
-            Aim::Actor(a) => names.iter().position(|n| n == a).map(|i| i + 1).unwrap_or(0),
-            _ => 0,
-        };
-        CamOp::Aim { target: names.get(i).cloned().unwrap_or_else(|| "both".into()) }
-    } else if keys.just_pressed(KeyCode::KeyM) {
-        CamOp::Mode { mode: cam.mode.next() }
-    } else if keys.just_pressed(KeyCode::KeyZ) {
-        CamOp::Size { size: cam.size.next() }
-    } else {
-        return;
-    };
-    // Взять и поставить — действие героя (может пойти), остальное — сразу.
-    let who = if matches!(op, CamOp::Take | CamOp::Place { .. }) { me } else { "camera".into() };
-    if let Err(e) = crate::live::command(&mut live, &mut player, &who, Action::Camcorder { op }) {
-        let t = time.elapsed_secs_f64();
-        commands.queue(move |w: &mut World| w.resource_mut::<Camcorder>().now(e, t, 5.0));
-    }
-}
-
 type Heads<'w, 's> = Query<
     'w,
     's,
     (&'static Actor, &'static Transform, &'static Stance, Has<Rigged>),
-    (Without<ClipCamera>, Without<Prop>, Without<Legs>, Without<CameraRig>),
+    (Without<ClipCamera>, Without<phone::Phone>, Without<phone::Tripod>, Without<CameraRig>),
 >;
 
 fn head(t: &Transform, rigged: bool) -> Vec3 {
@@ -536,15 +433,47 @@ fn operate(
         cam.error = None;
         let res: Result<(), String> = match op {
             CamOp::Take => match &cam.holder {
-                Some(h) if *h != who => Err(format!("камера в руках у {h}")),
+                Some(h) if *h != who => Err(format!("телефон в руках у {h}")),
                 _ => {
                     cam.holder = Some(who);
+                    cam.pocket = false;
+                    cam.app = PhoneApp::Camera;
+                    if cam.mode == CamMode::Fly {
+                        cam.mode = CamMode::Track;
+                    }
                     Ok(())
                 }
             },
+            CamOp::Pocket => {
+                if cam.holder.as_deref() != Some(&who) {
+                    Err("телефон не в руках".into())
+                } else if !matches!(cam.film, Phase::Idle | Phase::Saving(_)) {
+                    Err("идёт запись: сначала стоп".into())
+                } else {
+                    cam.pocket = true;
+                    Ok(())
+                }
+            }
+            CamOp::Lens { front } => {
+                cam.front = front.unwrap_or(!cam.front);
+                cam.app = PhoneApp::Camera;
+                // В руке кадр сразу другой, на штативе тот же, а телефон
+                // поворачивается к героям экраном.
+                cam.snap = cam.holder.is_some();
+                Ok(())
+            }
+            CamOp::Photo => {
+                if cam.pocket {
+                    Err("сначала достаньте телефон".into())
+                } else {
+                    cam.app = PhoneApp::Camera;
+                    cam.shoot_photo = true;
+                    Ok(())
+                }
+            }
             CamOp::Place { .. } => {
                 if cam.holder.as_deref() != Some(&who) {
-                    Err("сначала возьмите камеру".into())
+                    Err("сначала возьмите телефон".into())
                 } else if let Some((_, t, st, _)) = actors.iter().find(|a| a.0 .0 == who) {
                     // Человек ставит туда, куда смотрит, остальные — перед собой.
                     let mut dir = Vec3::new(st.yaw.sin(), 0.0, st.yaw.cos());
@@ -562,6 +491,7 @@ fn operate(
                     nav.points.insert(CAMERA_POINT.into(), spot);
                     cam.eye = Vec3::new(spot.0, nav.floor(spot) + TRIPOD, spot.1);
                     cam.holder = None;
+                    cam.pocket = false;
                     cam.snap = true;
                     Ok(())
                 } else {
@@ -601,6 +531,7 @@ fn operate(
                     cam.aim = Aim::Point(target);
                     cam.mode = CamMode::Still;
                     cam.holder = None;
+                    cam.pocket = false;
                     cam.snap = false;
                     let spot = (cam.eye.x, cam.eye.z);
                     live.director.nav.points.insert(CAMERA_POINT.into(), spot);
@@ -618,12 +549,15 @@ fn operate(
             CamOp::Start { countdown } => {
                 if !matches!(cam.film, Phase::Idle) {
                     Err("запись уже идёт".into())
+                } else if cam.pocket {
+                    Err("сначала достаньте телефон".into())
                 } else if !film::ffmpeg_installed() {
                     Err("нет ffmpeg: поставьте его командой brew install ffmpeg".into())
                 } else {
                     Mic::open(&options.mic).map(|mic| {
                         info!("микрофон включён: {}", mic.name());
                         cam.detector = VoiceDetector::default();
+                        cam.app = PhoneApp::Camera;
                         cam.done = None;
                         let left = countdown.unwrap_or(COUNTDOWN).clamp(0.0, 30.0);
                         cam.film = Phase::Countdown { left, open_for: 0.0, mic };
@@ -881,23 +815,40 @@ fn aim_camera(
     };
     let t3 = |v: Vec3| (v.x, v.y, v.z);
 
-    // В руках: перед лицом того, кто держит.
+    // В руке. Основная камера: перед грудью, снимает туда, куда смотрит
+    // герой. Фронталка: на вытянутой руке, снимает его самого.
     let mut handheld = None;
+    let mut selfie = None;
     if let Some((a, t, st, rigged)) = holder.as_ref().and_then(|h| actors.iter().find(|a| a.0 .0 == *h)) {
-        let mut dir = Vec3::new(st.yaw.sin(), 0.0, st.yaw.cos());
-        if a.0 == live.player {
-            // Человек снимает туда, куда смотрит его окно.
-            if let Ok(rig) = rigs.get(assets.camera) {
-                dir = -rig.dir.normalize_or(-dir);
-                dir = Vec3::new(dir.x, (dir.y + 0.3).min(0.6), dir.z).normalize_or(dir);
+        let dir = Vec3::new(st.yaw.sin(), 0.0, st.yaw.cos());
+        // В сторону руки, которая держит телефон.
+        let right = Vec3::new(-dir.z, 0.0, dir.x);
+        let face = head(t, rigged);
+        if cam.front {
+            let want = face + dir * 0.62 + right * 0.26 + Vec3::Y * 0.04;
+            cam.eye = cam.eye.lerp(want, ease(10.0, snap));
+            let others: Vec<_> = match &cam.aim {
+                Aim::Actor(n) if *n == a.0 => vec![],
+                _ => actors.iter().filter(|o| o.0 .0 != a.0).map(|o| t3(head(o.1, o.3))).collect(),
+            };
+            let aspect = cam.size_px.x as f32 / cam.size_px.y as f32;
+            selfie = camcorder::selfie(t3(cam.eye), t3(face), &others, cam.size, aspect);
+        } else {
+            let mut view = dir;
+            if a.0 == live.player {
+                // Человек снимает туда, куда смотрит его окно.
+                if let Ok(rig) = rigs.get(assets.camera) {
+                    view = -rig.dir.normalize_or(-dir);
+                    view = Vec3::new(view.x, (view.y + 0.3).min(0.6), view.z).normalize_or(view);
+                }
+                handheld = Some(view);
             }
-            handheld = Some(dir);
-        }
-        let flat = Vec3::new(dir.x, 0.0, dir.z).normalize_or(Vec3::Z);
-        let want = head(t, rigged) + flat * 0.5;
-        cam.eye = cam.eye.lerp(want, ease(10.0, snap));
-        if handheld.is_none() && heads.is_empty() {
-            handheld = Some(dir);
+            let flat = Vec3::new(view.x, 0.0, view.z).normalize_or(Vec3::Z);
+            let want = face + flat * 0.66 + Vec3::new(-flat.z, 0.0, flat.x) * 0.24 - Vec3::Y * 0.12;
+            cam.eye = cam.eye.lerp(want, ease(10.0, snap));
+            if handheld.is_none() && heads.is_empty() {
+                handheld = Some(view);
+            }
         }
     } else if cam.mode == CamMode::Fly {
         let subject = match &cam.aim {
@@ -911,7 +862,11 @@ fn aim_camera(
         }
     }
 
-    if let Some(dir) = handheld {
+    if let Some(f) = selfie {
+        let k = ease(8.0, snap);
+        cam.look = cam.look.lerp(Vec3::new(f.target.0, f.target.1, f.target.2), k);
+        cam.fov += (f.fov - cam.fov) * k;
+    } else if let Some(dir) = handheld {
         let fov = match cam.size {
             ShotSize::Close => 28.0,
             ShotSize::Medium => 48.0,
@@ -970,10 +925,14 @@ fn shoot(
         flying.fetch_add(1, Ordering::SeqCst);
         // Снимок текстуры в кадре один, поэтому Claude получает этот же.
         let photos = std::mem::take(&mut cam.photos);
+        let keep = cam.take_photo(now, &options);
         commands.spawn(Screenshot::image(cam.image.clone())).observe(move |c: On<ScreenshotCaptured>| {
             flying.fetch_sub(1, Ordering::SeqCst);
             for reply in &photos {
                 let _ = reply.send(jpeg(&c.image));
+            }
+            if let Some(k) = &keep {
+                k.save(&c.image);
             }
             match c.image.clone().try_into_dynamic() {
                 Ok(img) => film::send(&tx, index, img.into_rgba8().into_raw()),
@@ -986,16 +945,20 @@ fn shoot(
             Phase::Countdown { .. } => 0.0,
             _ => 0.08,
         };
-        let wanted = cam.finder > 0 || matches!(cam.film, Phase::Countdown { .. });
+        let wanted = !cam.pocket || matches!(cam.film, Phase::Countdown { .. });
         active = wanted && now - cam.last_frame >= gap;
     }
 
-    if !cam.photos.is_empty() && !matches!(cam.film, Phase::Rolling(_)) {
+    if (!cam.photos.is_empty() || cam.shoot_photo) && !matches!(cam.film, Phase::Rolling(_)) {
         active = true;
         let photos = std::mem::take(&mut cam.photos);
+        let keep = cam.take_photo(now, &options);
         commands.spawn(Screenshot::image(cam.image.clone())).observe(move |c: On<ScreenshotCaptured>| {
             for reply in &photos {
                 let _ = reply.send(jpeg(&c.image));
+            }
+            if let Some(k) = &keep {
+                k.save(&c.image);
             }
         });
     }
@@ -1016,6 +979,102 @@ fn shoot(
     }
 }
 
+/// Куда сохранить снимок.
+struct KeepPhoto {
+    path: PathBuf,
+    saved: Arc<Mutex<Vec<Result<PathBuf, String>>>>,
+}
+
+impl KeepPhoto {
+    /// JPEG в полном размере, в своём потоке.
+    fn save(&self, img: &Image) {
+        let (img, path, saved) = (img.clone(), self.path.clone(), self.saved.clone());
+        std::thread::spawn(move || {
+            let write = || -> Result<(), String> {
+                let rgb = img.try_into_dynamic().map_err(|e| e.to_string())?.into_rgb8();
+                let mut out = std::io::Cursor::new(Vec::new());
+                image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 95)
+                    .encode_image(&rgb)
+                    .map_err(|e| e.to_string())?;
+                std::fs::write(&path, out.into_inner()).map_err(|e| format!("{}: {e}", path.display()))
+            };
+            let r = write();
+            saved.lock().unwrap().push(r.map(|_| path));
+        });
+    }
+}
+
+impl Camcorder {
+    fn take_photo(&mut self, now: f64, options: &Options) -> Option<KeepPhoto> {
+        if !std::mem::take(&mut self.shoot_photo) {
+            return None;
+        }
+        self.flashed = now;
+        if let Err(e) = std::fs::create_dir_all(&options.photos) {
+            self.now(format!("{}: {e}", options.photos.display()), now, 8.0);
+            return None;
+        }
+        // Два снимка за секунду не должны затереть друг друга.
+        let name = format!("photo_{}", stamp());
+        let path = (0..)
+            .map(|k| if k == 0 { format!("{name}.jpg") } else { format!("{name}_{k}.jpg") })
+            .map(|n| options.photos.join(n))
+            .find(|p| !p.exists() && self.last_photo.as_ref() != Some(p))?;
+        Some(KeepPhoto { path, saved: self.saved.clone() })
+    }
+}
+
+/// Готовые фото: сказать человеку и запомнить для MCP.
+fn keep_photos(mut cam: ResMut<Camcorder>, time: Res<Time<Real>>) {
+    let done = std::mem::take(&mut *cam.saved.lock().unwrap());
+    for r in done {
+        let now = time.elapsed_secs_f64();
+        match r {
+            Ok(p) => {
+                let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("").to_string();
+                info!("фото: {}", p.display());
+                cam.now(format!("Фото: {name}"), now, 6.0);
+                cam.last_photo = Some(p);
+            }
+            Err(e) => cam.now(e, now, 8.0),
+        }
+    }
+}
+
+/// Человек снимает туда, куда смотрит его окно, поэтому и герой
+/// поворачивается туда же, а не держит телефон у себя за спиной.
+fn face_the_shot(
+    cam: Res<Camcorder>,
+    live: Res<Live>,
+    assets: Res<SceneAssets>,
+    rigs: Query<&CameraRig>,
+    mut actors: Query<(&Actor, &mut Stance)>,
+) {
+    if cam.front || cam.pocket || cam.holder.as_deref() != Some(&live.player) {
+        return;
+    }
+    let Ok(rig) = rigs.get(assets.camera) else { return };
+    for (a, mut st) in &mut actors {
+        if a.0 == live.player && st.seat.is_none() {
+            st.yaw = (-rig.dir.x).atan2(-rig.dir.z);
+        }
+    }
+}
+
+/// Рука с телефоном поднимается и опускается плавно.
+fn raise_hand(cam: Res<Camcorder>, time: Res<Time<Real>>, mut holding: ResMut<Holding>) {
+    let k = (time.delta_secs() * 7.0).min(1.0);
+    let up = cam.holder.as_ref().filter(|_| !cam.pocket);
+    if let Some(h) = up {
+        holding.0.entry(h.clone()).or_insert((0.0, cam.front)).1 = cam.front;
+    }
+    for (name, (w, _)) in holding.0.iter_mut() {
+        let to = if Some(name) == up { 1.0 } else { 0.0 };
+        *w += (to - *w) * k;
+    }
+    holding.0.retain(|name, (w, _)| *w > 0.01 || Some(name) == up);
+}
+
 /// Кадр для Claude: небольшой JPEG в base64.
 fn jpeg(img: &Image) -> Result<Value, String> {
     use base64::Engine;
@@ -1026,156 +1085,6 @@ fn jpeg(img: &Image) -> Result<Value, String> {
         .encode_image(&small)
         .map_err(|e| e.to_string())?;
     Ok(json!({"_image_jpeg": base64::engine::general_purpose::STANDARD.encode(out.into_inner())}))
-}
-
-fn show_prop(
-    cam: Res<Camcorder>,
-    mut prop: Query<&mut Transform, (With<Prop>, Without<Legs>)>,
-    mut legs: Query<(&mut Transform, &mut Visibility), With<Legs>>,
-    tally: Query<&Tally>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-    mut lit: Local<Option<bool>>,
-) {
-    let look = Transform::from_translation(cam.eye).looking_at(cam.look, Vec3::Y);
-    for mut t in &mut prop {
-        *t = look;
-    }
-    let on_tripod = cam.holder.is_none() && cam.mode != CamMode::Fly;
-    for (mut t, mut v) in &mut legs {
-        let back = look.rotation * Vec3::Z;
-        t.translation = cam.eye + Vec3::new(back.x, 0.0, back.z).normalize_or_zero() * 0.3;
-        *v = if on_tripod { Visibility::Inherited } else { Visibility::Hidden };
-    }
-    // Красная лампа горит, пока включён микрофон.
-    let on = cam.mic().is_some();
-    if *lit != Some(on) {
-        *lit = Some(on);
-        for t in &tally {
-            if let Some(mut m) = materials.get_mut(&t.0) {
-                m.emissive = if on { LinearRgba::rgb(9.0, 0.3, 0.2) } else { LinearRgba::BLACK };
-            }
-        }
-    }
-}
-
-/// Строка состояния в окне: микрофон, запись, клавиши.
-#[allow(clippy::type_complexity)]
-fn show_hud(
-    cam: Res<Camcorder>,
-    live: Res<Live>,
-    time: Res<Time<Real>>,
-    mut text: Query<(&mut Text, &mut BackgroundColor), With<Hud>>,
-    mut finder: Query<(&mut Visibility, &mut BorderColor), With<FinderFrame>>,
-) {
-    let now = time.elapsed_secs_f64();
-    let bars = {
-        let n = (sound::loudness(cam.mic_level) * 8.0).round() as usize;
-        format!("{}{}", "▮".repeat(n), "▯".repeat(8 - n))
-    };
-    let mic = match cam.mic() {
-        Some(Mic::Off) | None => "микрофон выключен".to_string(),
-        Some(_) => format!("микрофон включён {bars}"),
-    };
-    let who = match &cam.aim {
-        Aim::Both => "оба".to_string(),
-        Aim::Actor(a) if *a == live.player => "ты".into(),
-        Aim::Actor(a) => a.clone(),
-        Aim::Point(_) => "место".into(),
-    };
-    let me = cam.holder.as_deref() == Some(&live.player);
-    let c = if me { "C — поставить" } else { "C — взять камеру" };
-    let setup = format!("{c} · G — кого: {who} · M — {} · Z — план {} · P — видоискатель", cam.mode.russian(), cam.size.russian());
-    let mut s = match &cam.film {
-        Phase::Idle => format!("КАМЕРА · R — запись\n{setup}"),
-        Phase::Countdown { left, mic: m, .. } if m.ready() => {
-            format!("Начинаю через {} · {mic} · R — отмена\n{setup}", left.ceil().max(1.0))
-        }
-        Phase::Countdown { .. } => "Жду микрофон: если macOS спрашивает разрешение, нажми «Разрешить» · R — отмена".to_string(),
-        Phase::Rolling(r) => {
-            let t = (now - r.t0) as u32;
-            format!("● ЗАПИСЬ {}:{:02} · {mic} · R — стоп\n{setup}", t / 60, t % 60)
-        }
-        Phase::Saving(_) => "Собираю ролик, микрофон выключен…".to_string(),
-    };
-    let open_for = match &cam.film {
-        Phase::Countdown { open_for, .. } => *open_for,
-        Phase::Rolling(r) => (now - r.t0) as f32 + 2.0,
-        _ => 0.0,
-    };
-    if let Some(t) = cam.mic().and_then(|m| m.trouble(open_for)) {
-        s.push_str(&format!("\n{t}"));
-    }
-    if !cam.hint.is_empty() {
-        s.push_str(&format!("\nПОДСКАЗКА: {}", cam.hint));
-    }
-    if now < cam.note.1 {
-        s.push_str(&format!("\n{}", cam.note.0));
-    }
-    let live_mic = cam.mic().is_some();
-    for (mut t, mut bg) in &mut text {
-        if t.0 != s {
-            t.0 = s.clone();
-        }
-        let want = if live_mic { Color::srgba(0.62, 0.06, 0.08, 0.85) } else { Color::srgba(0.05, 0.06, 0.1, 0.6) };
-        if bg.0 != want {
-            bg.0 = want;
-        }
-    }
-    for (mut v, mut b) in &mut finder {
-        *v = if cam.finder > 0 { Visibility::Inherited } else { Visibility::Hidden };
-        *b = BorderColor::all(if live_mic { Color::srgb(0.95, 0.15, 0.15) } else { Color::srgb(0.9, 0.9, 0.95) });
-    }
-}
-
-/// Субтитр к репликам Claude в самом ролике.
-fn show_subtitle(
-    cam: Res<Camcorder>,
-    time: Res<Time<Real>>,
-    ui_scale: Res<UiScale>,
-    mut boxes: Query<&mut Visibility, With<SubtitleBox>>,
-    mut text: Query<(&mut Text, &mut TextFont, &mut Node), With<SubtitleText>>,
-) {
-    let now = time.elapsed_secs_f64();
-    let line = cam.playing.last().and_then(|p| {
-        let k = ((now - p.since) / p.clip.seconds().max(0.01) as f64) as f32;
-        p.subtitles.iter().find(|s| (s.from..s.to).contains(&k)).map(|s| s.text.clone())
-    });
-    for mut v in &mut boxes {
-        *v = if line.is_some() { Visibility::Inherited } else { Visibility::Hidden };
-    }
-    // Масштаб интерфейса общий и зависит от окна, а кадр ролика — нет.
-    let px = |x: f32| x * cam.size_px.x as f32 / 1080.0 / ui_scale.0.max(1e-3);
-    for (mut t, mut f, mut n) in &mut text {
-        if let Some(l) = &line {
-            if t.0 != *l {
-                t.0 = l.clone();
-            }
-        }
-        let size = bevy::text::FontSize::Px(px(50.0));
-        if f.font_size != size {
-            f.font_size = size;
-            n.padding = UiRect::axes(Val::Px(px(30.0)), Val::Px(px(16.0)));
-            n.border_radius = BorderRadius::all(Val::Px(px(24.0)));
-        }
-    }
-}
-
-/// P — видоискатель: в углу, крупно, спрятать.
-fn size_finder(keys: Res<ButtonInput<KeyCode>>, mut cam: ResMut<Camcorder>, mut q: Query<&mut Node, With<Finder>>) {
-    if keys.just_pressed(KeyCode::KeyP) {
-        cam.finder = (cam.finder + 1) % 3;
-        let k = if cam.finder == 2 { 2.0 } else { 1.0 };
-        for mut n in &mut q {
-            (n.width, n.height) = (Val::Px(FINDER.0 * k), Val::Px(FINDER.1 * k));
-        }
-    }
-}
-
-fn move_mouth(speaking: Res<Speaking>, mut q: Query<(&Mouth, &mut Transform)>) {
-    for (m, mut t) in &mut q {
-        let open = speaking.0.get(&m.0).copied().unwrap_or(0.0);
-        t.scale = Vec3::new(0.11 - 0.03 * open, 0.012 + 0.1 * open, 0.02);
-    }
 }
 
 /// Окно закрыли посреди записи: ролик всё равно собираем.

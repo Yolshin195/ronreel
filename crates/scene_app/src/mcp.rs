@@ -64,6 +64,24 @@ impl Bridge {
         Ok(self.state()?["clip_camera"].take())
     }
 
+    /// Сделать фото и дождаться файла.
+    pub fn keep_photo(&self) -> Result<Value, String> {
+        let before = self.film()?["last_photo"].take();
+        self.act("camera", Action::Camcorder { op: CamOp::Photo })?;
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(30) {
+            std::thread::sleep(Duration::from_millis(100));
+            let st = self.film()?;
+            if let Some(e) = st["error"].as_str() {
+                return Err(e.to_string());
+            }
+            if st["last_photo"] != before {
+                return Ok(json!({"ok": true, "path": st["last_photo"]}));
+            }
+        }
+        Err("фото не сохранилось".into())
+    }
+
     /// Начать или закончить запись и дождаться, чем это кончилось: ролик
     /// начинается после отсчёта, а файл готов не сразу.
     pub fn record(&self, op: CamOp, limit: f32) -> Result<Value, String> {
@@ -163,6 +181,7 @@ pub fn tool_action(name: &str, a: &Value) -> Result<(String, Action), String> {
             ("camera".into(), action)
         }
         "cam_take" => (actor()?, Action::Camcorder { op: CamOp::Take }),
+        "phone_pocket" => (actor()?, Action::Camcorder { op: CamOp::Pocket }),
         "cam_place" => (actor()?, Action::Camcorder { op: CamOp::Place { at: s("at") } }),
         "cam_hint" => ("camera".into(), Action::Camcorder { op: CamOp::Hint { text: s("text").unwrap_or_default() } }),
         "cam_view" => ("camera".into(), Action::Camcorder { op: CamOp::View { name: s("view").ok_or("нужно view")? } }),
@@ -196,20 +215,23 @@ fn tools() -> Value {
              json!({"mode": {"type": "string", "enum": ["follow", "view", "shot"]}, "actor": actor, "view": {"type": "string"},
                     "target": {"type": "array", "items": {"type": "number"}}, "direction": {"type": "array", "items": {"type": "number"}},
                     "distance": {"type": "number"}, "fov": {"type": "number"}, "seconds": {"type": "number"}}), &["mode"]),
-        tool("cam_take", "The clip camera is an object in the world that films a vertical 9:16 clip. Walk a character to it and pick it up: then it moves with that character.", json!({"actor": actor}), &["actor"]),
-        tool("cam_place", "Put the held camera on its tripod, here or after walking to a point, seat or \"x, z\".", json!({"actor": actor, "at": {"type": "string"}}), &["actor"]),
+        tool("cam_take", "The phone is an object in the world that films vertical 9:16 clips and takes photos. Walk a character to it and pick it up (or take it out of the pocket): then it moves with that character, held in the hand.", json!({"actor": actor}), &["actor"]),
+        tool("phone_pocket", "Put the held phone into the pocket.", json!({"actor": actor}), &["actor"]),
+        tool("cam_place", "Put the held phone on its tripod, here or after walking to a point, seat or \"x, z\".", json!({"actor": actor, "at": {"type": "string"}}), &["actor"]),
         tool("cam_aim", "Choose the shot. Every field is optional. target: a character, \"both\" (everyone in frame), a point, or \"x, y, z\". mode: still (fixed), track (on the tripod, turns after the target), fly (floats in front of the target and follows). size: close, medium, wide. Moves are smooth; fine to call while recording. Check the result with cam_photo.",
              json!({"target": {"type": "string"}, "mode": {"type": "string", "enum": CamMode::NAMES}, "size": {"type": "string", "enum": ShotSize::NAMES}}), &[]),
         tool("cam_view", "Hard cut: jump the clip camera to a named view of the scene (see views in get_state) and hold still.", json!({"view": {"type": "string"}}), &["view"]),
         tool("cam_hint", "Show the human a prompt in their window: what to say next. It is not in the clip. Empty text removes it.", json!({"text": {"type": "string"}}), &["text"]),
-        tool("cam_photo", "See through the clip camera: returns the current picture. Use it to check framing before and during recording.", json!({}), &[]),
+        tool("cam_lens", "Switch the lens. back films what the holder looks at; front films the holder at arm's length (a selfie, plus anyone close behind them). On the tripod front turns the screen towards the actors. Without lens it flips.", json!({"lens": {"type": "string", "enum": ["front", "back"]}}), &[]),
+        tool("take_photo", "Take a photo and save it as a full-size JPEG on the human's computer. Works during recording too. Returns the path.", json!({}), &[]),
+        tool("cam_photo", "See through the phone's lens: returns the current picture without saving it. Use it to check framing before and during recording.", json!({}), &[]),
         tool("rec_start", "Turn on the human's microphone, count down, start recording. Returns when recording has started. Only start when the human asked for it: it records their voice.",
              json!({"countdown": {"type": "number", "description": "Seconds, default 3"}}), &[]),
         tool("rec_stop", "Stop recording, turn the microphone off, build the MP4. Returns the file path in last_clip.", json!({}), &[]),
         tool("rec_status", "Clip camera status: phase, seconds, microphone, whether the human is speaking right now, position, aim, last clip.", json!({}), &[]),
         tool("wait", "Wait some seconds (max 30) — for timing between characters.", json!({"seconds": {"type": "number"}}), &["seconds"]),
         tool("wait_idle", "Wait until a character (or everyone) finishes queued actions (max 60 s).", json!({"actor": actor}), &[]),
-        tool("run_script", "Run a Rhai script that stages a scene with the same commands: walk(a, to), sit(a, seat), stand(a), say(a, text[, secs]), say_after(a, text) (waits for the human to pause), cam_take(a), cam_place(a[, at]), cam_aim(target), cam_mode(m), cam_size(s), cam_view(v), cam_hint(text), rec_start(), rec_stop(), gesture(a, name), mood(a, name), look_at(a, target), turn(a, yaw), cut(view), follow(a), shot([x,y,z], [dx,dy,dz], dist, secs), wait(secs), wait_idle(a), wait_all(), state(), print(x). Commands of one character queue; use wait/wait_idle to sync characters. Returns output when done or after wait_seconds (default 25) with an id to poll.",
+        tool("run_script", "Run a Rhai script that stages a scene with the same commands: walk(a, to), sit(a, seat), stand(a), say(a, text[, secs]), say_after(a, text) (waits for the human to pause), cam_take(a), phone_pocket(a), cam_place(a[, at]), cam_lens(\"front\"|\"back\"), take_photo(), cam_aim(target), cam_mode(m), cam_size(s), cam_view(v), cam_hint(text), rec_start(), rec_stop(), gesture(a, name), mood(a, name), look_at(a, target), turn(a, yaw), cut(view), follow(a), shot([x,y,z], [dx,dy,dz], dist, secs), wait(secs), wait_idle(a), wait_all(), state(), print(x). Commands of one character queue; use wait/wait_idle to sync characters. Returns output when done or after wait_seconds (default 25) with an id to poll.",
              json!({"code": {"type": "string"}, "wait_seconds": {"type": "number"}}), &["code"]),
         tool("script_status", "Status and output of a running/finished script.", json!({"id": {"type": "integer"}}), &["id"]),
         tool("stop_scripts", "Stop all running scripts (queued character actions still finish).", json!({}), &[]),
@@ -251,6 +273,18 @@ fn call_tool(bridge: &Bridge, scripts: &Scripts, name: &str, args: &Value) -> Re
             bridge.film()
         }
         "cam_photo" => bridge.photo(),
+        "cam_lens" => {
+            let front = match args.get("lens").and_then(Value::as_str) {
+                Some("front") => Some(true),
+                Some("back") => Some(false),
+                None => None,
+                Some(l) => return Err(format!("lens «{l}»: front или back")),
+            };
+            bridge.act("camera", Action::Camcorder { op: CamOp::Lens { front } })?;
+            std::thread::sleep(Duration::from_millis(150));
+            bridge.film()
+        }
+        "take_photo" => bridge.keep_photo(),
         "rec_start" => {
             let countdown = args.get("countdown").and_then(Value::as_f64).map(|x| x as f32);
             bridge.record(CamOp::Start { countdown }, 50.0)

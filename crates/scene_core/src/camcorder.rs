@@ -1,5 +1,5 @@
-//! Камера внутри мира: штатив, который берут, ставят и наводят, а он снимает
-//! вертикальный ролик. Здесь только правила — команды, кадрирование,
+//! Телефон внутри мира: его достают, держат в руке или ставят на штатив,
+//! и он снимает вертикальные ролики и фото. Здесь только правила — команды, кадрирование,
 //! субтитры, ожидание паузы. Без Bevy, без звука и без файлов.
 
 use serde::{Deserialize, Serialize};
@@ -10,8 +10,17 @@ use crate::set::V3;
 /// Команды камеры. Одни и те же с клавиатуры, из MCP и из Rhai.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum CamOp {
-    /// Подойти и взять камеру в руки.
+    /// Подойти и взять телефон в руку (или достать из кармана).
     Take,
+    /// Убрать телефон в карман.
+    Pocket,
+    /// Основная камера, фронтальная (`true`) или другая (`None`).
+    Lens {
+        #[serde(default)]
+        front: Option<bool>,
+    },
+    /// Сделать фото. Можно и во время записи.
+    Photo,
     /// Поставить на штатив: здесь (`None`) или дойти до точки, места, «x, z».
     Place {
         #[serde(default)]
@@ -198,6 +207,21 @@ pub fn fly_eye(head: V3, yaw_deg: f32, size: ShotSize, nav: &NavDef) -> V3 {
     }
 }
 
+/// Кадр на фронталку с вытянутой руки: в центре тот, кто держит, остальные
+/// (`others`) входят, если стоят рядом и поместятся в угол обзора.
+pub fn selfie(eye: V3, holder: V3, others: &[V3], size: ShotSize, aspect: f32) -> Option<Framing> {
+    let dir = |p: V3| (p.0 - eye.0).atan2(p.2 - eye.2);
+    let mut heads = vec![holder];
+    for o in others {
+        let turn = (dir(*o) - dir(holder)).to_degrees();
+        let turn = (turn + 540.0).rem_euclid(360.0) - 180.0;
+        if turn.abs() < 40.0 && ((o.0 - eye.0).powi(2) + (o.2 - eye.2).powi(2)).sqrt() < 4.0 {
+            heads.push(*o);
+        }
+    }
+    frame(eye, &heads, size, aspect)
+}
+
 /// Субтитр: текст и доля реплики `[от, до)`, когда он виден.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Subtitle {
@@ -320,6 +344,16 @@ mod tests {
         assert!(nav.room((p.0, p.2)).is_some());
         let free = fly_eye((5.0, 1.4, 0.0), 90.0, ShotSize::Medium, &nav);
         assert!((free.0 - 5.0) > 1.8);
+    }
+
+    #[test]
+    fn selfie_takes_a_friend_only_if_they_stand_close() {
+        let (eye, me) = ((0.0, 1.35, 0.7), (0.0, 1.35, 0.0));
+        let alone = selfie(eye, me, &[], ShotSize::Close, V).unwrap();
+        let behind = selfie(eye, me, &[(0.6, 1.35, -1.2)], ShotSize::Close, V).unwrap();
+        assert!(behind.target.0 > alone.target.0, "кадр сдвинулся к другу");
+        let away = selfie(eye, me, &[(3.0, 1.35, 1.0)], ShotSize::Close, V).unwrap();
+        assert_eq!(away, alone);
     }
 
     #[test]

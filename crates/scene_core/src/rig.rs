@@ -222,6 +222,22 @@ pub fn sit(base: &Pose) -> Pose {
     p
 }
 
+/// Держит телефон правой рукой: на фронталку — рука вытянута вперёд и вверх,
+/// на основную камеру — согнута перед грудью, а голова чуть склонена к экрану.
+pub fn hold(base: &Pose, front: bool) -> Pose {
+    let mut p = *base;
+    if front {
+        p.set(Joint::ShoulderR, (-108.0, 0.0, 6.0));
+        p.set(Joint::ElbowR, (-6.0, 0.0, 0.0));
+    } else {
+        p.set(Joint::ShoulderR, (-78.0, 0.0, -4.0));
+        p.set(Joint::ElbowR, (-40.0, 0.0, 0.0));
+        let (x, y, z) = p.get(Joint::Neck);
+        p.set(Joint::Neck, (x + 6.0, y, z));
+    }
+    p
+}
+
 /// Жесты для действия `Gesture`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum GestureKind {

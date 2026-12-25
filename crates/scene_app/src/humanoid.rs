@@ -187,6 +187,7 @@ pub fn animate(
     mut actors: Query<(&Actor, &mut Transform, &mut Rigged, Option<&Stance>, Option<&ActorMood>), Without<RigJoint>>,
     mut joints: Query<&mut Transform, With<RigJoint>>,
     speaking: Option<Res<crate::camcorder::Speaking>>,
+    holding: Option<Res<crate::camcorder::Holding>>,
 ) {
     let t = player.time;
     let steps = player.timeline.steps();
@@ -237,6 +238,10 @@ pub fn animate(
         });
         if let Some((g, p)) = gesture {
             pose = rig::gesture(&pose, g, p, t);
+        }
+        // Телефон в правой руке: рука занята, остальное тело говорит и ходит.
+        if let Some((w, front)) = holding.as_ref().and_then(|h| h.0.get(&actor.0)) {
+            pose = pose.blend(&rig::hold(&pose, *front), *w);
         }
         // Сидит: ноги согнуты поверх любых жестов и реплик.
         if stance.sit {
