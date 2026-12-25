@@ -18,7 +18,7 @@ use crate::walk::Def;
 /// Человек за этим компьютером.
 const HUMAN: &str = "player";
 /// Где телефон стоит в начале: перед креслами у костра.
-const SPOT: Vec3 = Vec3::new(0.15, 0.0, 4.35);
+const SPOT: Vec3 = Vec3::new(0.33, 0.0, 4.26);
 
 pub struct WalkPhonePlugin(pub phone::Options);
 

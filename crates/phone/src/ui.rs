@@ -132,13 +132,13 @@ pub fn spawn(commands: &mut Commands, face: Handle<Font>, image: Handle<Image>, 
         Hud,
         Text::new(""),
         font(&face, 14.0),
+        TextLayout::no_wrap(),
         TextColor(Color::WHITE),
         BackgroundColor(Color::srgba(0.05, 0.06, 0.1, 0.6)),
         Node {
             position_type: PositionType::Absolute,
             left: Val::Px(14.0),
             bottom: Val::Px(14.0),
-            max_width: Val::Percent(44.0),
             padding: UiRect::all(Val::Px(8.0)),
             ..default()
         },
@@ -280,6 +280,11 @@ pub fn resize(keys: Res<ButtonInput<KeyCode>>, mut cam: ResMut<Camcorder>, mut q
     }
 }
 
+/// Длинную фразу — на строки: сама надпись не переносится.
+fn fold(text: &str) -> String {
+    super::rules::subtitles(text, 52).into_iter().map(|s| s.text).collect::<Vec<_>>().join("\n")
+}
+
 /// Строка состояния и телефон в углу.
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
 pub fn show(
@@ -349,10 +354,10 @@ pub fn show(
         s.push_str(&format!("\n{t}"));
     }
     if !cam.hint.is_empty() {
-        s.push_str(&format!("\nТвоя реплика: {}", cam.hint));
+        s.push_str(&format!("\nТвоя реплика: {}", fold(&cam.hint)));
     }
     if let Some(p) = cam.playing.last() {
-        s.push_str(&format!("\n{}: {}", p.line.actor, p.line.text));
+        s.push_str(&format!("\n{}", fold(&format!("{}: {}", p.line.actor, p.line.text))));
     }
     if now < cam.note.1 {
         s.push_str(&format!("\n{}", cam.note.0));
