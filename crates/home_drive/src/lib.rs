@@ -115,8 +115,9 @@ impl Plugin for HomeDrivePlugin {
     }
 }
 
-/// Поставить машину: начало координат на земле под серединой кузова.
-pub fn spawn_vehicle(commands: &mut Commands, spec: VehicleSpec, at: Transform, layers: VehicleLayers) -> Entity {
+/// Всё, что превращает тело в машину: масса, подвеска, управление.
+/// Начало координат тела — на земле под серединой кузова.
+pub fn vehicle(spec: VehicleSpec, layers: VehicleLayers) -> impl Bundle {
     let m = spec.mass;
     // момент инерции ящика размером с кузов
     let (mut lo, mut hi) = (Vec3::MAX, Vec3::MIN);
@@ -126,33 +127,43 @@ pub fn spawn_vehicle(commands: &mut Commands, spec: VehicleSpec, at: Transform, 
     }
     let d = hi - lo;
     let inertia = Vec3::new(d.y * d.y + d.z * d.z, d.x * d.x + d.z * d.z, d.x * d.x + d.y * d.y) * m / 12.0;
-    let body = spec.body.clone();
-    let e = commands
-        .spawn((
-            Name::new("машина"),
-            RigidBody::Dynamic,
-            Mass(m),
-            CenterOfMass(spec.center_of_mass.into()),
-            AngularInertia::new(inertia),
-            // масса задана числом: коробки кузова её не меняют
-            (NoAutoMass, NoAutoCenterOfMass, NoAutoAngularInertia),
-            AngularDamping(0.25),
-            SleepingDisabled,
-            DriveInput::default(),
-            at,
-            Visibility::default(),
-            Vehicle { wheels: vec![WheelState::default(); spec.wheels.len()], spec, ground: layers.ground, speed: 0.0, angle: 0.0, throttle: 0.0, braking: 0.0 },
-        ))
-        .id();
-    for (c, s) in body {
+    (
+        RigidBody::Dynamic,
+        Mass(m),
+        CenterOfMass(spec.center_of_mass.into()),
+        AngularInertia::new(inertia),
+        // масса задана числом: коробки кузова её не меняют
+        (NoAutoMass, NoAutoCenterOfMass, NoAutoAngularInertia),
+        // и сразу готовая: у ожившего дома avian ещё шаг помнит массу мебели, и его подбрасывает
+        (ComputedMass::new(m), ComputedCenterOfMass(spec.center_of_mass.into()), ComputedAngularInertia::new(inertia)),
+        AngularDamping(0.25),
+        SleepingDisabled,
+        DriveInput::default(),
+        Vehicle { wheels: vec![WheelState::default(); spec.wheels.len()], spec, ground: layers.ground, speed: 0.0, angle: 0.0, throttle: 0.0, braking: 0.0 },
+    )
+}
+
+/// Коробка кузова, которой машина задевает мир.
+#[derive(Component)]
+pub struct BodyBox;
+
+pub fn spawn_boxes(commands: &mut Commands, body: Entity, spec: &VehicleSpec, layers: VehicleLayers) {
+    for (c, s) in &spec.body {
         commands.spawn((
+            BodyBox,
             Collider::cuboid(s.x, s.y, s.z),
             layers.body,
             Friction::new(0.35),
-            Transform::from_translation(c),
-            ChildOf(e),
+            Transform::from_translation(*c),
+            ChildOf(body),
         ));
     }
+}
+
+/// Поставить машину отдельно от дома: коробка на колёсах для проверок.
+pub fn spawn_vehicle(commands: &mut Commands, spec: VehicleSpec, at: Transform, layers: VehicleLayers) -> Entity {
+    let e = commands.spawn((Name::new("машина"), at, Visibility::default(), vehicle(spec.clone(), layers))).id();
+    spawn_boxes(commands, e, &spec, layers);
     e
 }
 
@@ -162,13 +173,18 @@ fn toward(from: f32, to: f32, rate: f32, dt: f32) -> f32 {
 }
 
 /// Подвеска, мотор, тормоза и шины. Идёт с шагом физики.
-fn drive(time: Res<Time>, gravity: Res<Gravity>, rays: SpatialQuery, mut q: Query<(Entity, &mut Vehicle, &DriveInput, Has<Driver>, Forces)>) {
+fn drive(time: Res<Time>, gravity: Res<Gravity>, rays: SpatialQuery, mut q: Query<(Entity, &RigidBody, &mut Vehicle, &DriveInput, Has<Driver>, Forces)>) {
     let dt = time.delta_secs();
     if dt <= 0.0 {
         return;
     }
     let g = gravity.0;
-    for (me, mut v, input, driven, mut f) in &mut q {
+    for (me, body, mut v, input, driven, mut f) in &mut q {
+        // припаркована намертво
+        if !body.is_dynamic() {
+            v.speed = 0.0;
+            continue;
+        }
         let input = if driven { *input } else { DriveInput { handbrake: true, brake: 0.3, ..default() } };
         let s = v.spec.clone();
         let (pos, rot) = (f.position(), Quat::from(f.rotation()));
@@ -293,14 +309,20 @@ fn drive(time: Res<Time>, gravity: Res<Gravity>, rays: SpatialQuery, mut q: Quer
     }
 }
 
-/// Найти в модели узлы колёс и руля по именам.
+/// Найти в модели узлы колёс и руля по именам: и когда догрузилась модель,
+/// и когда машиной стал уже стоящий дом.
 fn find_nodes(
     mut commands: Commands,
-    added: Query<(Entity, &Name, &Transform), Added<Name>>,
+    added: Query<Entity, Added<Name>>,
+    new: Query<Entity, Added<Vehicle>>,
+    children: Query<&Children>,
+    nodes: Query<(&Name, &Transform), Without<WheelNode>>,
     parents: Query<&ChildOf>,
     vehicles: Query<&Vehicle>,
 ) {
-    for (e, name, t) in &added {
+    let all = added.iter().chain(new.iter().flat_map(|v| children.iter_descendants(v)));
+    for e in all {
+        let Ok((name, t)) = nodes.get(e) else { continue };
         let Some(v) = parents.iter_ancestors(e).find_map(|p| vehicles.get(p).ok()) else { continue };
         if let Some(index) = v.spec.wheels.iter().position(|w| w.name == name.as_str()) {
             commands.entity(e).insert(WheelNode { index, base: *t });

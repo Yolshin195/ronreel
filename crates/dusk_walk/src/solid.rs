@@ -10,7 +10,7 @@ use bevy::mesh::VertexAttributeValues;
 use bevy::prelude::*;
 use dusk_world::{Chunk, Piece};
 use home_walk::home::LooseItem;
-use home_walk::physics::ground;
+use home_walk::physics::{ground, Layer};
 use home_walk::walk::Seated;
 use home_walk::Player;
 use std::collections::HashMap;
@@ -151,20 +151,23 @@ fn borders(mut commands: Commands, walk: Option<Res<Walk>>, mut done: Local<bool
         return;
     }
     *done = true;
-    let mut wall = |a: Vec3, b: Vec3, h: f32| {
+    // край обрыва держит только пешего: автобус на поляне нависает над ним мордой
+    let on_foot = CollisionLayers::new(Layer::Door, [Layer::Player]);
+    let mut wall = |a: Vec3, b: Vec3, h: f32, layers: CollisionLayers| {
         let d = b - a;
         let t = Transform::from_translation((a + b) / 2.0 + Vec3::Y * (h / 2.0 - 1.0)).with_rotation(Quat::from_rotation_y((-d.z).atan2(d.x)));
-        commands.spawn((Name::new("край"), ground(Collider::cuboid(d.with_y(0.0).length() + 0.1, h + d.y.abs(), 0.2)), t));
+        let shape = Collider::cuboid(d.with_y(0.0).length() + 0.1, h + d.y.abs(), 0.2);
+        commands.spawn((Name::new("край"), RigidBody::Static, shape, layers, t));
     };
     for line in &w.0.edges {
         for p in line.windows(2) {
-            wall(p[0], p[1], 4.0);
+            wall(p[0], p[1], 4.0, on_foot);
         }
     }
     let (x0, x1, z0, z1) = w.0.limits;
     let c = |x, z| Vec3::new(x, -80.0, z);
     for (a, b) in [(c(x0, z0), c(x1, z0)), (c(x1, z0), c(x1, z1)), (c(x1, z1), c(x0, z1)), (c(x0, z1), c(x0, z0))] {
-        wall(a, b, 260.0);
+        wall(a, b, 260.0, Layer::World.group());
     }
 }
 
@@ -172,7 +175,7 @@ fn borders(mut commands: Commands, walk: Option<Res<Walk>>, mut done: Local<bool
 fn rest_far_things(
     mut commands: Commands,
     solids: Query<&Solid>,
-    things: Query<(Entity, &Transform, Has<RigidBodyDisabled>), With<LooseItem>>,
+    things: Query<(Entity, &Transform, Has<RigidBodyDisabled>), (With<LooseItem>, Without<crate::drive::Carried>)>,
 ) {
     for (e, t, off) in &things {
         let c = chunk_at(t.translation);

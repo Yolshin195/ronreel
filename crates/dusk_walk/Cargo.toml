@@ -7,6 +7,7 @@ description = "Большая карта «сумерки» пешком: твё
 [dependencies]
 dusk_world = { path = "../dusk_world" }
 home_walk = { path = "../home_walk" }
+home_drive = { path = "../home_drive" }
 avian3d = "0.8"
 serde = { version = "1", features = ["derive"] }
 ron = "0.12"

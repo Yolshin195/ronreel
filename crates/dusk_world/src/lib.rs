@@ -112,6 +112,7 @@ impl Plugin for DuskWorldPlugin {
         .init_asset::<ChunkDef>()
         .register_asset_loader(def::RonLoader::<WorldDef>::new("world.ron"))
         .register_asset_loader(def::RonLoader::<ChunkDef>::new("chunk.ron"))
+        .init_resource::<road::Obstacles>()
         .init_resource::<WorldTime>()
         .init_resource::<WorldReady>();
         let root = self.root.clone();

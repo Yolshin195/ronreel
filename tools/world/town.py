@@ -265,7 +265,7 @@ def place(put,fire,lamp,smoke):
         P('pad',X,Y,a+math.pi); q=(X+4.7*math.cos(a)+1.7*math.sin(a),Y+4.7*math.sin(a)-1.7*math.cos(a)); lamp(q[0],q[1],h1(*q)+1.4,16,W,6)
         if i in(1,4,6): P(f'van_{(i*2)%5}',X,Y,a+math.pi,1.15,.05)
     for a in(.0,.8,1.9,2.7,3.9,5.0): P('picnic' if a in(.8,3.9) else 'bench',x+5*math.cos(a),y+4.6*math.sin(a),a-math.pi/2)
-    P('camp_gate',-3.2,199,.1); P('hut',x+3,y-21,math.pi); P('sign',-3.5,190); 
+    P('camp_gate',-1.2,199,.1); P('hut',x+3,y-21,math.pi); P('sign',-3.5,190); 
     # мельница, поле, причал, указатели, изгороди
     x,y=MILL; z=h1(x,y); P('mill',x,y,.35); a=.35; put('mill_blades',x+2.75*math.sin(a),y-2.75*math.cos(a),z+10.2,a)
     for i in range(13): X,Y=x+g.uniform(-26,18),y+g.uniform(8,34); P('hay',X,Y,g.uniform(0,3))

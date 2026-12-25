@@ -1,9 +1,17 @@
 //! Проверка без человека: `WALK_TOUR="x,z;x,z;…"` — герой сам идёт по точкам
-//! и пишет в журнал, дошёл ли, `@место` — прыжок, `!имя` — кадр в `WALK_OUT`.
+//! и пишет в журнал, дошёл ли, `@место` — прыжок, `!имя` — кадр в `WALK_OUT`,
+//! `%x,z` — доехать за рулём, `out` — встать,
+//! `&x,z` — идти к точке в координатах дома, `e` — нажать E, `v` — сменить вид.
 
-use avian3d::prelude::Collisions;
+use avian3d::prelude::{Collisions, RigidBodyDisabled, SpatialQuery, SpatialQueryFilter};
+use home_walk::physics::Layer;
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{save_to_disk, Screenshot};
+use dusk_world::road::Traveller;
+use home_drive::Vehicle;
+use home_walk::data::SeatKind;
+use home_walk::home::Home;
+use home_walk::walk::{Act, Seated};
 use home_walk::{Player, PlayerInput};
 
 use crate::hud::Speed;
@@ -15,6 +23,15 @@ pub enum Leg {
     To(Vec2),
     Jump(String),
     Shot(String),
+    /// Доехать за рулём: x, z.
+    Drive(Vec2),
+    /// Встать из-за руля.
+    Out,
+    /// Идти к точке в координатах первого дома: наружу через дверь, где бы он ни стоял.
+    Near(Vec2),
+    /// Нажать E и переключить вид, как клавишами.
+    Press,
+    View,
     /// Посмотреть: поворот и наклон, градусы.
     Look(f32, f32),
 }
@@ -28,6 +45,23 @@ pub fn parse(s: &str) -> Vec<Leg> {
             }
             if let Some(k) = p.strip_prefix('!') {
                 return Some(Leg::Shot(k.into()));
+            }
+            if p == "e" {
+                return Some(Leg::Press);
+            }
+            if p == "v" {
+                return Some(Leg::View);
+            }
+            if p == "out" {
+                return Some(Leg::Out);
+            }
+            if let Some(k) = p.strip_prefix('%') {
+                let (a, b) = k.split_once(',')?;
+                return Some(Leg::Drive(Vec2::new(a.trim().parse().ok()?, b.trim().parse().ok()?)));
+            }
+            if let Some(k) = p.strip_prefix('&') {
+                let (a, b) = k.split_once(',')?;
+                return Some(Leg::Near(Vec2::new(a.trim().parse().ok()?, b.trim().parse().ok()?)));
             }
             let look = p.strip_prefix('^');
             let (a, b) = look.unwrap_or(p).split_once(',')?;
@@ -48,6 +82,11 @@ struct Tour {
     failed: u32,
     /// Худший и средний кадр, мс.
     frames: (f32, f32, u32),
+    /// Наибольшие наклон дома и скорость.
+    tilt: f32,
+    top: f32,
+    /// `WALK_TRACE=1` — писать каждый кадр езды.
+    trace: bool,
 }
 
 pub struct TourPlugin;
@@ -64,6 +103,9 @@ impl Plugin for TourPlugin {
             best: f32::MAX,
             failed: 0,
             frames: (0.0, 0.0, 0),
+            tilt: 0.0,
+            top: 0.0,
+            trace: std::env::var("WALK_TRACE").is_ok(),
         })
         .add_systems(PostUpdate, tour);
     }
@@ -85,6 +127,8 @@ fn tour(
     mut exit: MessageWriter<AppExit>,
     mut cam: Query<&mut Camera, With<crate::view::WalkCamera>>,
     (hits, who, names): (Collisions, Query<Entity, With<Player>>, Query<(Option<&Name>, Option<&ChildOf>, &GlobalTransform)>),
+    (cars_at, space): (Query<&GlobalTransform>, SpatialQuery),
+    (mut acts, homes, mut seated, cars, vans): (MessageWriter<Act>, Query<(Entity, &Home)>, ResMut<Seated>, Query<(&Transform, &Vehicle), Without<Player>>, Query<&Transform, (With<Traveller>, Without<Player>)>),
 ) {
     let Ok(mut cam) = cam.single_mut() else { return };
     // между кадрами не рисуем: проверка идёт быстро и без видеокарты
@@ -96,10 +140,20 @@ fn tour(
         t.wait += 1;
         if t.wait == 10 {
             let (worst, sum, n) = t.frames;
-            println!("итог: не дошёл {} раз, кадр в среднем {:.0} мс, худший {:.0} мс, физика {:.2} мс", t.failed, sum / n.max(1) as f32, worst, speed.physics);
+            println!("итог: не дошёл {} раз, кадр в среднем {:.0} мс, худший {:.0} мс, физика {:.2} мс, наклон дома до {:.0}°, до {:.0} км/ч", t.failed, sum / n.max(1) as f32, worst, speed.physics, t.tilt, t.top);
             exit.write(if t.failed == 0 { AppExit::Success } else { AppExit::error() });
         }
         return;
+    };
+    let now = t.next;
+    let leg = match leg {
+        Leg::Near(p) => {
+            let Some(at) = homes.iter().next().and_then(|(e, _)| cars_at.get(e).ok()) else { return };
+            let g = at.transform_point(Vec3::new(p.x, 0.0, p.y));
+            t.legs[now] = Leg::To(Vec2::new(g.x, g.z));
+            t.legs[now].clone()
+        }
+        l => l,
     };
     let ms = real.delta_secs() * 1000.0;
     t.frames = (t.frames.0.max(ms), t.frames.1 + ms, t.frames.2 + 1);
@@ -125,6 +179,104 @@ fn tour(
                 commands.spawn(Screenshot::primary_window()).observe(save_to_disk(format!("{}/{name}.png", t.out)));
             }
             t.wait > 16
+        }
+        Leg::Near(_) => true,
+        Leg::Press => {
+            if t.wait == 0 {
+                acts.write(Act);
+            }
+            t.wait += 1;
+            t.time += time.delta_secs();
+            t.time > 1.5
+        }
+        Leg::View => {
+            view.third = !view.third;
+            true
+        }
+        Leg::Out => {
+            if seated.0.is_some() && t.wait == 0 {
+                acts.write(Act);
+            }
+            input.walk = Vec2::ZERO;
+            t.wait += 1;
+            t.time += time.delta_secs();
+            t.time > 5.0
+        }
+        Leg::Drive(goal) => {
+            view.leaving = true;
+            view.photo = 0.0;
+            // сел в первый же дом с рулём
+            if seated.0.is_none() {
+                let Some((home, seat)) = homes.iter().find_map(|(e, h)| Some((e, h.0.seats.iter().find(|s| s.kind == SeatKind::Drive)?.clone()))) else { return };
+                if t.trace {
+                    // во что упираются коробки машины ещё до старта
+                    let at = cars_at.get(home).unwrap();
+                    let spec = home_drive::VehicleSpec::parse(&std::fs::read_to_string(format!("assets/homes/vehicles/{}.ron", homes.get(home).unwrap().1.0.shell)).unwrap()).unwrap();
+                    for (c, s) in &spec.body {
+                        for i in 0..12 {
+                            for k in [-1.0, 1.0] {
+                                let x = c.x - s.x * 0.5 + s.x * (i as f32 + 0.5) / 12.0;
+                                let p = at.transform_point(Vec3::new(x, c.y - s.y * 0.5 + 0.1, c.z + k * (s.z * 0.5 - 0.1)));
+                                let up = space.cast_ray(p, Dir3::Y, s.y, true, &SpatialQueryFilter::from_mask([Layer::World]));
+                                let down = space.cast_ray(p, Dir3::NEG_Y, 3.0, true, &SpatialQueryFilter::from_mask([Layer::World]));
+                                println!("щуп x {x:.1} борт {k}: вверх {:?} вниз {:?}", up.map(|h| h.distance), down.map(|h| h.distance));
+                            }
+                        }
+                    }
+                }
+                input.seated = true;
+                commands.entity(who.single().unwrap()).insert(RigidBodyDisabled);
+                seated.0 = Some((seat, home));
+                return;
+            }
+            let Some((at, car)) = cars.iter().next() else { return };
+            let local = at.compute_affine().inverse().transform_point3(Vec3::new(goal.x, at.translation.y, goal.y));
+            let d = Vec2::new(local.x, local.z);
+            t.time += time.delta_secs();
+            if d.length() < t.best - 0.3 {
+                t.best = d.length();
+                t.time = 0.0;
+            }
+            let turn = d.y.atan2(d.x);
+            let want = if turn.abs() > 0.5 { 3.0 } else if turn.abs() > 0.12 { 9.0 } else { 14.0 };
+            // за попутчиком — не ближе двух корпусов
+            let close = vans.iter().map(|t| at.compute_affine().inverse().transform_point3(t.translation)).any(|p| p.x > 0.0 && p.x < 19.0 && p.z.abs() < 1.8);
+            if close {
+                t.time = 0.0;
+            }
+            let want = if close { 0.0 } else { want };
+            input.walk = Vec2::new((turn * 2.6).clamp(-1.0, 1.0), if close { if car.speed > 0.5 { -1.0 } else { 0.0 } } else if car.speed < want { 0.8 } else if car.speed > want + 2.0 { -0.4 } else { 0.0 });
+            let up = (at.rotation * Vec3::Y).y.clamp(-1.0, 1.0).acos().to_degrees();
+            t.tilt = t.tilt.max(up);
+            if t.trace {
+                let loads: Vec<_> = car.wheels.iter().map(|w| w.load.round()).collect();
+                for c in hits.iter().filter(|c| c.is_touching()) {
+                    let of = |e: Entity, b: Option<Entity>| b.is_some_and(|b| cars.contains(b)).then_some(e);
+                    let other = match (of(c.collider1, c.body1), of(c.collider2, c.body2)) {
+                        (Some(_), None) => c.collider2,
+                        (None, Some(_)) => c.collider1,
+                        (Some(_), Some(_)) => c.collider1,
+                        _ => continue,
+                    };
+                    let mut line = String::new();
+                    let mut at = Some(other);
+                    while let Some(e) = at {
+                        let (n, p, t) = names.get(e).unwrap();
+                        line += &format!("{} {:.1} < ", n.map_or("?", |n| n.as_str()), t.translation());
+                        at = p.map(|p| p.parent());
+                    }
+                    let deep = c.manifolds.iter().flat_map(|m| m.points.iter().map(|p| p.penetration)).fold(0.0, f32::max);
+                    println!("задел {line} на {deep:.2}");
+                }
+                println!("дом {:.2} крен {up:.1}° скорость {:.1} колёса {loads:?}", at.translation, car.speed);
+            }
+            t.top = t.top.max(car.speed * 3.6);
+            let there = d.length() < 4.0;
+            if !there && t.time > 5.0 {
+                t.failed += 1;
+                println!("дом застрял по пути к {goal}: стоит {:.1}, крен {up:.0}°, на земле {} колёс", at.translation, car.grounded());
+            }
+            there || t.time > 5.0
         }
         Leg::To(goal) => {
             view.leaving = true;
@@ -165,7 +317,7 @@ fn tour(
         t.wait = 0;
         t.time = 0.0;
         t.best = f32::MAX;
-        if matches!(leg, Leg::To(_)) {
+        if matches!(leg, Leg::To(_)) || (matches!(leg, Leg::Drive(_)) && !matches!(t.legs.get(t.next), Some(Leg::Drive(_)))) {
             input.walk = Vec2::ZERO;
             input.run = false;
         }
