@@ -119,7 +119,9 @@ pub type ItemLib = HashMap<String, ItemDef>;
 
 #[derive(Deserialize, Clone, Debug)]
 pub struct CampDef {
-    /// Модель поляны: `homes/<ground>.glb`.
+    /// Модель поляны: `homes/<ground>.glb`. Пусто — землю даёт кто-то другой
+    /// (большая карта).
+    #[serde(default)]
     pub ground: String,
     /// Неровная земля: имя узла в модели поляны (`"узел.материал"`), по
     /// которому ходят. Пусто — ровная плоскость на высоте 0.

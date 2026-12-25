@@ -22,6 +22,7 @@ mod scene;
 mod script;
 mod shots;
 mod sky;
+mod walk;
 
 use bevy::prelude::*;
 
@@ -36,6 +37,8 @@ fn assets_dir() -> String {
 struct Args {
     scenario: Option<String>,
     play: Option<String>,
+    /// Самому ходить по большой карте: `--walk [место]`.
+    walk: Option<Option<String>>,
     player: Option<String>,
     vertical: bool,
     mcp_port: Option<u16>,
@@ -45,7 +48,7 @@ struct Args {
 }
 
 fn parse_args() -> Args {
-    let mut a = Args { scenario: None, play: None, player: None, vertical: false, mcp_port: Some(8765), script: None, edit: None };
+    let mut a = Args { scenario: None, play: None, walk: None, player: None, vertical: false, mcp_port: Some(8765), script: None, edit: None };
     if let Some(p) = std::env::var("SCENE_MCP_PORT").ok().and_then(|p| p.parse().ok()) {
         a.mcp_port = Some(p);
     }
@@ -58,6 +61,9 @@ fn parse_args() -> Args {
                     _ => "camper".to_string(),
                 };
                 a.play = Some(scene);
+            }
+            "--walk" => {
+                a.walk = Some(it.next_if(|n| !n.starts_with("--")));
             }
             "--player" => a.player = it.next(),
             "--vertical" => a.vertical = true,
@@ -74,6 +80,15 @@ fn parse_args() -> Args {
 fn main() {
     let assets = assets_dir();
     let args = parse_args();
+    if let Some(start) = args.walk {
+        match scene_core::SceneDef::load(&scene_core::set::scene_path(std::path::Path::new(&assets), "dusk")) {
+            Ok(def) => return walk::run(assets, def, start),
+            Err(e) => {
+                eprintln!("ошибка сцены: {e}");
+                std::process::exit(1);
+            }
+        }
+    }
     let scenario_path = args.scenario.clone().unwrap_or_else(|| format!("{assets}/scenarios/camper_workday.ron"));
 
     let scenario = match &args.play {

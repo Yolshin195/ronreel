@@ -80,6 +80,14 @@ pub struct DuskAssets {
     sky: Handle<SkyMaterial>,
     particles: [Handle<ParticleMaterial>; 3],
     style: Style,
+    pieces: HashMap<String, Handle<Mesh>>,
+}
+
+impl DuskAssets {
+    /// Сетка предмета из `pieces.glb`; незнакомая — пустая.
+    pub fn piece(&self, name: &str) -> Handle<Mesh> {
+        self.pieces.get(name).cloned().unwrap_or_default()
+    }
 }
 
 impl Plugin for DuskWorldPlugin {
@@ -200,11 +208,12 @@ fn build(
     }
     let Some(world) = worlds.get(&l.world) else { return };
     let u = DuskUniform::new(&world.style, time.t);
-    let assets = DuskAssets {
+    let mut assets = DuskAssets {
         material: materials.add(dusk_material(u)),
         sky: skies.add(SkyMaterial { dusk: u }),
         particles: [0.0, 1.0, 2.0].map(|k| parts.add(ParticleMaterial { dusk: u, what: Vec4::new(k, 0.0, 0.0, 0.0) })),
         style: world.style.clone(),
+        pieces: HashMap::new(),
     };
     let mat = MeshMaterial3d(assets.material.clone());
     let named = |g: &Handle<Gltf>| -> HashMap<String, Handle<Mesh>> {
@@ -314,6 +323,7 @@ fn build(
         road::spawn(&mut commands, mesh.clone(), mat.clone(), at * ring.length, *speed);
     }
     commands.insert_resource(ring);
+    assets.pieces = lib;
     commands.insert_resource(assets);
     l.settle = 1;
 }
@@ -324,12 +334,14 @@ fn build(
 fn adopt_models(
     mut commands: Commands,
     assets: Option<Res<DuskAssets>>,
-    models: Query<(Entity, &GltfMaterialName, &Mesh3d), With<MeshMaterial3d<StandardMaterial>>>,
+    models: Query<(Entity, &GltfMaterialName, &Mesh3d, &MeshMaterial3d<StandardMaterial>)>,
     mut meshes: ResMut<Assets<Mesh>>,
+    mut plain: ResMut<Assets<StandardMaterial>>,
+    mut clear: Local<Option<Handle<StandardMaterial>>>,
     mut glowing: Local<HashMap<AssetId<Mesh>, Handle<Mesh>>>,
 ) {
     let Some(assets) = assets else { return };
-    for (e, name, mesh) in &models {
+    for (e, name, mesh, mat_of) in &models {
         let mat = MeshMaterial3d(assets.material.clone());
         match name.0.as_str() {
             "matte" => {
@@ -346,6 +358,23 @@ fn adopt_models(
                     }
                 };
                 commands.entity(e).remove::<MeshMaterial3d<StandardMaterial>>().insert((mat, Mesh3d(own), NotShadowCaster));
+            }
+            // стекло почти прозрачное: вечером снаружи видно тёплый салон
+            "glass" => {
+                let glass = clear.get_or_insert_with(|| {
+                    plain.add(StandardMaterial {
+                        base_color: Color::srgba(1.0, 0.86, 0.66, 0.05),
+                        perceptual_roughness: 0.1,
+                        reflectance: 0.22,
+                        alpha_mode: AlphaMode::Blend,
+                        double_sided: true,
+                        cull_mode: None,
+                        ..default()
+                    })
+                });
+                if mat_of.id() != glass.id() {
+                    commands.entity(e).insert((MeshMaterial3d(glass.clone()), NotShadowCaster));
+                }
             }
             _ => {}
         }

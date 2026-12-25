@@ -2,7 +2,7 @@
 name = "dusk_walk"
 version.workspace = true
 edition.workspace = true
-description = "Прогулка по миру «сумерки»: ходьба, твёрдые земля и вещи, автобус с открытой дверью"
+description = "Большая карта «сумерки» пешком: твёрдые земля и постройки вокруг героя, вид от третьего и первого лица, облёт"
 
 [dependencies]
 dusk_world = { path = "../dusk_world" }

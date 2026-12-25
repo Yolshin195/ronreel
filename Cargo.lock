@@ -2809,6 +2809,28 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
 
 [[package]]
+name = "dusk_walk"
+version = "0.1.0"
+dependencies = [
+ "avian3d",
+ "bevy",
+ "dusk_world",
+ "home_walk",
+ "ron",
+ "serde",
+]
+
+[[package]]
+name = "dusk_world"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "ron",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ecolor"
 version = "0.36.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3446,6 +3468,16 @@ dependencies = [
  "constgebra",
  "glam",
  "tinyvec",
+]
+
+[[package]]
+name = "home_drive"
+version = "0.1.0"
+dependencies = [
+ "avian3d",
+ "bevy",
+ "ron",
+ "serde",
 ]
 
 [[package]]
@@ -5389,7 +5421,10 @@ dependencies = [
  "bevy",
  "bevy_egui",
  "color_quant",
+ "dusk_walk",
+ "dusk_world",
  "gif",
+ "home_walk",
  "image",
  "rhai",
  "scene_core",

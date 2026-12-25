@@ -9,11 +9,12 @@
 - chunks/<i>_<j>.glb + .ron — квадрат карты 64x64 м: земля с дорогой и список предметов;
 - world.ron   — вид (небо, дымка), список квадратов, дорога, именованные места.
 """
-import sys, os, time
+import sys, os, time, re
 sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
-from land import *; import camp, glb
+from land import *; import camp, glb, vehicles
 try: import town
 except ImportError: town=None
+HOMES=os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','..','assets','homes')
 OUT=os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','..','assets','worlds','dusk')
 K=[KIND[k] for k in('matte','glow','fire','leaf')]
 def one(f,*a,kinds=K):
@@ -31,7 +32,7 @@ def pieces():
     m={}; leaf=[KIND['leaf']]+K[1:]
     for k in('fir','oak','aut','pink'):
         for s,f in(('hi',near_tree),('mid',cone_tree),('lo',lo_tree)): m[f'{k}_{s}']=one(f,k,kinds=leaf)
-    for k in range(5): m[f'van_{k}']=one(van,k)
+    m.update(vehicles.pieces(HOMES+'/shells'))
     m['bird']=one(bird); m['traveller']=one(camp.hero); m['flames']=one(camp.flames); m.update({k:b.tris(K) for k,b in camp.hero_parts().items()})
     if town: m.update(town.pieces(one,K))
     return m
@@ -54,11 +55,11 @@ def contents():
     # лагеря других игроков за границей карты и пара рядом
     for x,y,k,s in((196,480,3,2.4),(118,564,3,2.7),(-85,360,2,2.1),(150,640,4,2.9),(20,760,3,3.2),(-112,250,2,1.6)):
         z=h1(x,y)+.2; fire(x,y,z,2.0*s,4500*s*s); smoke(x,y,z+1,22*s,2.2*s)
-        for i in range(k): a=.7+2*math.pi*i/k+g.uniform(-.2,.2); q=6.2*s; X,Y=x+q*math.cos(a),y+q*math.sin(a)*.9; put(I,X,Y,item(f'van_{n%5}',X,Y,h1(X,Y),a+math.pi/2+g.uniform(-.3,.3),s)); n+=1
+        for i in range(k): a=.7+2*math.pi*i/k+g.uniform(-.2,.2); q=6.2*s; X,Y=x+q*math.cos(a),y+q*math.sin(a)*.9; put(I,X,Y,item(f'van_{n%4}',X,Y,h1(X,Y),a+math.pi/2+g.uniform(-.3,.3),s)); n+=1
     for i,s in((58,2.2),(84,2.6),(110,3.0),(134,3.4),(158,3.8),(182,4.1)):
-        p=SPUR[i];d=SPUR[i+1]-SPUR[i-1]; a=math.atan2(d[1],d[0]); put(I,p[0],p[1],item(f'van_{n%5}',p[0],p[1],SZ[i]+.5,a,s)); n+=1; q=p+np.array((math.cos(a),math.sin(a)))*9*s; lamp(q[0],q[1],SZ[i]+2.5*s,1000*s*s,(1,.74,.42),30*s)
+        p=SPUR[i];d=SPUR[i+1]-SPUR[i-1]; a=math.atan2(d[1],d[0]); put(I,p[0],p[1],item(f'van_{n%4}',p[0],p[1],SZ[i]+.5,a,s)); n+=1; q=p+np.array((math.cos(a),math.sin(a)))*9*s; lamp(q[0],q[1],SZ[i]+2.5*s,1000*s*s,(1,.74,.42),30*s)
     for i in range(44):
-        a=g.uniform(0,6.28); r=g.uniform(20,150); x,y=300+r*math.cos(a)*1.25,1240+r*math.sin(a)*.8; put(I,x,y,item(f'van_{g.randrange(5)}',x,y,h1(x,y),g.uniform(0,6.3),g.uniform(3.4,5)))
+        a=g.uniform(0,6.28); r=g.uniform(20,150); x,y=300+r*math.cos(a)*1.25,1240+r*math.sin(a)*.8; put(I,x,y,item(f'van_{g.randrange(4)}',x,y,h1(x,y),g.uniform(0,6.3),g.uniform(3.4,5)))
     lamp(250,1200,h1(250,1200)+14,2e5,(1,.5,.18),260)
     for d,e,r,s in((6,8.6,900,5),(7.2,9.4,950,5),(5,9.9,920,4.4),(8.4,8.3,980,4.6),(3.8,8.9,960,4)): put(I,r*math.sin(math.radians(d)),r*math.cos(math.radians(d)),item('bird',r*math.sin(math.radians(d)),r*math.cos(math.radians(d)),r*math.tan(math.radians(e)),0,s))
     if town: town.place(lambda name,x,y,z,yaw=0,s=1,t=1:put(I,x,y,item(name,x,y,z,yaw,s,t)),fire,lamp,smoke)
@@ -69,7 +70,41 @@ def world_ron(keys):
     P=lambda x,y,z:f'({r3(x)}, {r3(z)}, {r3(-y)})'; pl={'fire':(FIRE[0],FIRE[1],g1(*FIRE),0),'traveller':(camp.HERO[0],camp.HERO[1],camp.hero_z(),camp.HERO[2]),'station':(*STATION['c'],STATION['z'],0),'town':(*TOWN['c'],TOWN['z'],0),'camp':(*CAMP['c'],CAMP['z'],0)}
     if town: pl.update(town.places())
     return ('// Собрано tools/world/build.py. Вид (style) правится в tools/world/style.ron.\nWorld(\n    chunk: %d.0,\n'%CH+STYLE+'    chunks: ['+', '.join(f'({i}, {j})' for i,j in keys)+'],\n'
-        +'    // именованные места: где, поворот вокруг вертикали (градусы)\n    places: {\n'+''.join(f'        "{n}": (at: {P(x,y,z)}, yaw: {r3(a)}),\n' for n,(x,y,z,a) in pl.items())+'    },\n    // кольцевая дорога, середина полотна\n    road: ['+', '.join(P(x,y,z+.07) for (x,y),z in zip(LOOP,LZ))+'],\n    // кто едет по кольцу: модель, где (доля круга), скорость м/с (минус — навстречу)\n    traffic: ['+', '.join(f'("van_{k}", {a}, {v})' for k,a,v in((0,.305,7.5),(1,.44,-7),(2,.60,7.5),(3,.72,-8),(4,.93,7),(0,.13,-7.5)))+'],\n)\n')
+        +'    // именованные места: где, поворот вокруг вертикали (градусы)\n    places: {\n'+''.join(f'        "{n}": (at: {P(x,y,z)}, yaw: {r3(a)}),\n' for n,(x,y,z,a) in pl.items())+'    },\n    // кольцевая дорога, середина полотна\n    road: ['+', '.join(P(x,y,z+.07) for (x,y),z in zip(LOOP,LZ))+'],\n    // кто едет по кольцу: модель, где (доля круга), скорость м/с (минус — навстречу)\n    traffic: ['+', '.join(f'("van_{k}", {a}, {v})' for k,a,v in((0,.305,7.5),(1,.44,-7),(2,.60,7.5),(3,.72,-8),(1,.93,7),(0,.13,-7.5)))+'],\n)\n')
+def rim():
+    """край обрыва на поляне: ломаные, за которые не шагнуть"""
+    E=np.array(EDGE,float); n=len(E); P=np.concatenate([E[i]+(E[(i+1)%n]-E[i])*np.linspace(0,1,5)[:-1,None] for i in range(n)]); D=np.roll(P,-1,0)-np.roll(P,1,0); N=np.stack([-D[:,1],D[:,0]],1)/np.linalg.norm(D,axis=1)[:,None]; q=P+N*.22; q=np.where((sdist(EDGE,*q.T)>0)[:,None],q,P-N*.22)
+    ok=plateau(*P.T)[0]<.93; out=[];cur=[]
+    k=int(np.flatnonzero(~ok)[0])                       # начинаем с места, где обрыва нет
+    for i in list(range(k,len(P)))+list(range(k+1)):
+        if ok[i]: cur.append((*q[i],g1(*q[i])))
+        elif cur: out.append(cur); cur=[]
+    return [c for c in out if len(c)>1]
+def starts():
+    a,b,c=[H_ for H_ in(STATION,TOWN,CAMP)]; hx,hy,hr=camp.HERO
+    L=[('glade','Поляна',hx,hy,camp.hero_z(),hr),('town','Городок',44,268,None,-25),('station','Заправка',94,133,None,-60),('camp','Стоянка',2,199,None,-80),('road','Дорога у поляны',-13,-27,None,10)]
+    return [(k,n,x,y,h1(x,y)+.05 if z is None else z,r) for k,n,x,y,z,r in L]
+def walk_ron():
+    P=lambda x,y,z:f'({r3(x)}, {r3(z)}, {r3(-y)})'
+    return ('// Собрано tools/world/build.py: ходьба по карте.\nWalk(\n    // откуда начать: ключ, название, где ноги, куда смотрит\n    starts: [\n'+''.join(f'        ("{k}", "{n}", {P(x,y,z)}, {r}),\n' for k,n,x,y,z,r in starts())
+        +'    ],\n    // край обрыва\n    edges: [\n'+''.join('        ['+', '.join(P(*p) for p in c)+'],\n' for c in rim())+f'    ],\n    limits: ({X0+3}, {X1-3}, {-Y1+3}, {-Y0-3}),\n    water: {FL-.45},\n    // кадр заставки: камера, поворот, наклон, угол\n    photo: ((0, 3.8, 12), 0, -4.5, 39.76),\n)\n')
+def map_ron():
+    """что стоит на карте из набора домов: assets/homes/map.ron"""
+    P=lambda x,y,z:f'({r3(x)}, {r3(z)}, {r3(-y)})'; g=random.Random(31); x,y=STATION['c']; z=STATION['z']; hx,hy,hr=HOUSE; it=[]
+    for i in range(14): it.append((('crate','barrel')[i%5==4 or i%3==1],x+9+g.uniform(-2.6,2.6),y-9+g.uniform(-2,2),z+.5+.5*(i%3)))
+    fx,fy=FIRE; it+=[('ball_play',fx-2.6,fy+.9,g1(fx-2.6,fy+.9)+.3),('crate',-6.6,-1.2,g1(-6.6,-1.2)+.4)]
+    lx,ly=fx-1.48,fy-.85
+    seat=lambda k,l,x,y,ex,ey,ez,yaw,ox,oy:f'        (key: "{k}", label: "{l}", kind: Sit, at: {P(x,y,g1(x,y))}, eye: {P(ex,ey,ez)}, yaw: {yaw}, pitch: -8, exit: {P(ox,oy,g1(ox,oy))}, reach: 1.4),\n'
+    return ('// Собрано tools/world/build.py: дома, вещи и места на большой карте.\n(\n    spawn: '+P(*camp.HERO[:2],camp.hero_z())+f',\n    spawn_yaw: {camp.HERO[2]},\n    homes: [\n        (home: "bus_glade", at: {P(hx,hy,0)}, yaw: {hr}),\n    ],\n    items: [\n'
+        +''.join(f'        (model: "{n}", at: {P(x,y,z)}, yaw: {g.randrange(360)}),\n' for n,x,y,z in it)+'    ],\n    seats: [\n'+seat('log','Сесть у костра',lx,ly,lx,ly,g1(lx,ly)+1.22,-35,lx-.5,ly-.6)+'    ],\n    colliders: [],\n    lights: [],\n)\n')
+def bus_glade():
+    """автобус на поляне: тот же bus.ron, но стол и кресла заставки вместо вещей снаружи и свет заставки"""
+    s=open(HOMES+'/bus.ron').read(); a=s.index('    items: ['); b=s.index('    ],',a)
+    keep=[l for l in s[a:b].split('\n')[1:] if l.strip() and float(re.search(r'at: \([^,]+, ([^,]+),',l)[1])>.6]; s=s[:a]+'    items: [\n'+'\n'.join(keep)+'\n'+s[b:]
+    seat=lambda k,x,y,yaw,ox:f'        (key: "{k}", label: "Сесть под тентом", kind: Sit, at: ({x}, 0, {-y}), eye: ({x}, 1.12, {-y}), yaw: {yaw}, pitch: -5, exit: ({ox}, 0, {round(-y+.9,2)}), reach: 1.4),'
+    s=re.sub(r'.*key: "awning",.*',seat('awning',-3.3,-2.1,-75,-3.3),s); s=re.sub(r'.*key: "awning2",.*',seat('awning2',-1.57,-2.2,68,-1.3),s)
+    a=s.index('    lights: ['); b=s.index('    ],',a); s=s[:a]+'    lights: [\n'+''.join(f'        (at: ({x}, {z}, {-y}), color: (1, 0.66, 0.32), power: {e}000, range: {rg}, shadow: false),\n' for x,y,z,e,rg in((-2.45,-2.0,1.95,22,7),(-2.17,-2.03,1.1,4,3),(-3.2,-.15,2.5,70,3.6),(-1.25,-.15,2.5,80,3.6),(.65,-.15,2.5,80,3.6),(1.95,-.2,2.35,60,3)))+s[b:]
+    return '// Собрано tools/world/build.py из bus.ron. Править там.\n'+s.replace('name: "bus"','name: "bus_glade"')
 if __name__=='__main__':
     t=time.time(); what=(sys.argv[1] if len(sys.argv)>1 else 'pieces,far,chunks,world').split(','); os.makedirs(OUT+'/chunks',exist_ok=True); say=lambda *a:print('%5.1f с'%(time.time()-t),*a,flush=True)
     keys=[(i,j) for i in range(X0//CH,X1//CH) for j in range(Y0//CH,Y1//CH)]
@@ -93,4 +128,4 @@ if __name__=='__main__':
     if 'world' in what:
         D=contents(); say('предметы',sum(map(len,D[0].values())))
         for k in keys: open(f'{OUT}/chunks/{k[0]}_{k[1]}.chunk.ron','w').write(ron_chunk(k,D))
-        open(f'{OUT}/chunks/far.chunk.ron','w').write(ron_chunk(None,D)); open(OUT+'/dusk.world.ron','w').write(world_ron(keys)); say('world.ron')
+        open(f'{OUT}/chunks/far.chunk.ron','w').write(ron_chunk(None,D)); open(OUT+'/dusk.world.ron','w').write(world_ron(keys)); open(OUT+'/dusk.walk.ron','w').write(walk_ron()); open(HOMES+'/map.ron','w').write(map_ron()); open(HOMES+'/bus_glade.ron','w').write(bus_glade()); say('world.ron')

@@ -142,17 +142,19 @@ fn spawn_camp(
     let mut s = Spawner { server: &server, dir: &src.dir, lib: &lib, count: 0 };
 
     // земля и лагерь
-    if camp.terrain.is_empty() {
+    if camp.terrain.is_empty() && !camp.ground.is_empty() {
         commands.spawn((Name::new("ground"), ground(Collider::half_space(Vec3::Y)), Transform::default()));
     }
     let root = commands.spawn((Name::new("camp"), house_body(false), Transform::default())).id();
-    let land = s.model(&mut commands, root, &camp.ground, Transform::default());
-    if !camp.terrain.is_empty() {
+    if !camp.ground.is_empty() {
+        let land = s.model(&mut commands, root, &camp.ground, Transform::default());
+        if !camp.terrain.is_empty() {
         commands.entity(land).insert(
             ColliderConstructorHierarchy::new(None)
                 .with_constructor_for_name(&camp.terrain, ColliderConstructor::TrimeshFromMesh)
                 .with_layers_for_name(&camp.terrain, Layer::World.group()),
         );
+        }
     }
     boxes(&mut commands, root, &camp.colliders);
     s.lights(&mut commands, root, &camp.lights);
