@@ -351,11 +351,13 @@ impl Scene<'_, '_> {
             let (e, at) = near.ok_or("костра рядом нет")?;
             return Ok(Found { entity: e, at, name: "костёр".into(), near: 1.6, person: false });
         }
-        if let Some((e, h, t)) = self.homes.iter().find(|(_, h, _)| same(&h.0.name, want) || holds(&h.0.title, want) || holds("bus автобус", want) && h.0.name.starts_with("bus")) {
+        // автобусов на карте два: у костра и на стоянке, нужен ближний
+        let named = |h: &Home| same(&h.0.name, want) || holds(&h.0.title, want) || holds("bus автобус", want) && h.0.name.starts_with("bus");
+        let near = |t: &GlobalTransform| t.translation().distance(here);
+        if let Some((_, h, t)) = self.homes.iter().filter(|h| named(h.1)).min_by(|a, b| near(a.2).total_cmp(&near(b.2))) {
             // к дому подходят со стороны двери
             let door = h.0.doors.first().map(|d| home_walk::home::v(d.hinge) + home_walk::home::v(d.leaf)).unwrap_or_default();
             let p = Vec3::new(door.x, 0.0, door.z + door.z.signum() * 1.3);
-            let _ = e;
             return Ok(Found { entity: Entity::PLACEHOLDER, at: t.transform_point(p), name: h.0.title.clone(), near: 0.4, person: false });
         }
         if let Ok((e, name)) = self.seat(want, here) {

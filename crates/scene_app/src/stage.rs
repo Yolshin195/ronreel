@@ -639,6 +639,7 @@ fn perform(
                 break;
             }
             let Some(task) = part.queue.pop_front() else { break };
+            debug!("{name}: {task:?}");
             part.until = now;
             let mut order = |order: Order, commands: &mut Commands| -> Result<(), String> {
                 let me = me.as_mut().ok_or("этот герой не ходит")?;
