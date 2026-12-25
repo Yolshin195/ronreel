@@ -199,12 +199,15 @@ where
     let now = Instant::now();
     let mut h = heard.lock().unwrap();
     let frames = data.len() / channels;
-    if h.first.is_none() {
-        // Нажатие ⟶ звук ⟶ буфер ⟶ мы: отматываем задержку и сам буфер.
-        // На случай странных часов устройства верим задержке до полсекунды.
-        let delay = delay.min(Duration::from_millis(500));
-        let buffer = Duration::from_secs_f64(frames as f64 / h.rate.max(1) as f64);
-        h.first = now.checked_sub(delay.max(buffer)).or(Some(now));
+    // Первый отсчёт записан не позже, чем «сейчас минус всё услышанное».
+    // Буферы приходят неровно, поэтому берём самую раннюю оценку из всех.
+    let rate = h.rate.max(1) as f64;
+    let all = Duration::from_secs_f64((h.samples.len() + frames) as f64 / rate);
+    // Задержку самого микрофона сообщает система; явно странную не берём.
+    let hardware = delay.saturating_sub(Duration::from_secs_f64(frames as f64 / rate));
+    let hardware = if hardware < Duration::from_millis(80) { hardware } else { Duration::ZERO };
+    if let Some(t) = now.checked_sub(all + hardware) {
+        h.first = Some(h.first.map_or(t, |f| f.min(t)));
     }
     for f in data.chunks_exact(channels) {
         let s = f.iter().map(|s| f32::from_sample_(*s)).sum::<f32>() / channels as f32;
