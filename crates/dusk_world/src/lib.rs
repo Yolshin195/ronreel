@@ -90,6 +90,11 @@ impl DuskAssets {
     pub fn piece(&self, name: &str) -> Handle<Mesh> {
         self.pieces.get(name).cloned().unwrap_or_default()
     }
+
+    /// Столб дыма: ширина и высота — масштаб сущности.
+    pub fn smoke(&self, meshes: &mut Assets<Mesh>) -> impl Bundle + use<> {
+        (Name::new("дым"), Mesh3d(meshes.add(particle_mesh(22, 1))), MeshMaterial3d(self.particles[0].clone()), NotShadowCaster, NoFrustumCulling)
+    }
 }
 
 impl Plugin for DuskWorldPlugin {

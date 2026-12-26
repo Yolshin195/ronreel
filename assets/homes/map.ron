@@ -4,6 +4,7 @@
     spawn_yaw: -20,
     homes: [
         (home: "bus_glade", at: (-2.95, 0.0, -2.3), yaw: -26),
+        (home: "claude", at: (22, -43.66, -173.7), yaw: 180),   // дощатый дом рядом со стоянкой
     ],
     items: [
         (model: "crate", at: (120.0, -42.495, -130.0), yaw: -5),

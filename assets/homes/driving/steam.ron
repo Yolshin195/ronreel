@@ -1,0 +1,23 @@
+// Самовар: как едет. Собрано из game-steam-wagon/src/gen.py, поведение подобрано на ощупь: тяжёлая неспешная повозка.
+// Оси: +X вперёд, +Y вверх, +Z — правый борт. Метры, килограммы, секунды.
+Vehicle(
+    mass: 5200.0,
+    center_of_mass: (-0.3, 1.05, 0.0),
+    body: [
+        ((-1.350, 2.270, 0.000), (4.500, 2.400, 2.200)),
+        ((2.250, 1.550, 0.000), (2.700, 1.000, 1.900)),
+    ],
+    wheels: [
+        (name: "wheel_fl", at: (2.76, 0.68, -1.23), radius: 0.68, steer: true),
+        (name: "wheel_fr", at: (2.76, 0.68, 1.23), radius: 0.68, steer: true),
+        (name: "wheel_rl", at: (-2.45, 0.88, -1.29), radius: 0.88, drive: true, hand: true),
+        (name: "wheel_rr", at: (-2.45, 0.88, 1.29), radius: 0.88, drive: true, hand: true),
+    ],
+    suspension: (travel: 0.16, frequency: 1.5, damping: 0.40, anti_roll: 0.60),
+    engine: (force: 13000.0, max_speed: 11.0, reverse_speed: 3.0, response: 0.9),
+    brakes: (force: 26000.0, hand_force: 19000.0, response: 3.5, coast: 900.0),
+    steering: (max_angle: 32.0, speed: 1.2, max_side_accel: 2.0, wheel_turns: 1.4),
+    tyres: (grip: 0.9, side_height: 0.45),
+    exit: (2.02, 0.0, -1.95),
+    cameras: (chase: (11.0, 4.6), cab: (2.4, 2.24, -0.28)),
+)

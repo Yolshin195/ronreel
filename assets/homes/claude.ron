@@ -3,6 +3,7 @@
     name: "claude",
     title: "Дом Claude",
     shell: "shell_claude",
+    drives: false,   // стоит на месте: чисел для езды нет
     doors: [
         (node: "door", label: "дверь", hinge: (1.51, 1.2, 1.375), leaf: (-0.41, 0.96, 0), size: (0.8, 1.89, 0.06), angle: 1.95),
     ],

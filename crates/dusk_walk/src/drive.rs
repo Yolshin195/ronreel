@@ -179,7 +179,7 @@ impl Plugin for DrivePlugin {
 }
 
 fn load_specs(mut commands: Commands, new: Query<(Entity, &Home), Added<Home>>, server: Res<AssetServer>) {
-    for (e, h) in &new {
+    for (e, h) in new.iter().filter(|(_, h)| h.0.drives) {
         commands.entity(e).insert(SpecFile(server.load(format!("homes/driving/{}.ron", h.0.shell))));
     }
 }

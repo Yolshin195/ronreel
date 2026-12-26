@@ -57,4 +57,6 @@
     "mango": (cols: [((0, 0, -0), (0.1284, 0.0883, 0.0893))], loose: Some((Ball, 0.3)), lights: [], rug: false),
     "mug_tin": (cols: [((0, 0, -0), (0.088, 0.0858, 0.088))], loose: Some((Cyl, 0.3)), lights: [], rug: false),
     "dice_big": (cols: [((0, 0, -0), (0.1008, 0.1008, 0.1008))], loose: Some((Box, 0.4)), lights: [], rug: false),
+    "pad_steam": (cols: [((0, -0.25, -0.3), (10.4, 0.5, 5.4)), ((-4.7, 0.7, -2.5), (1.3, 1.4, 0.1))], loose: None, lights: [], rug: false),
+    "pad_house": (cols: [((0, -0.25, -1), (10, 0.5, 6.6)), ((-4.5, 0.7, -3.4), (1.3, 1.4, 0.1))], loose: None, lights: [], rug: false),
 }

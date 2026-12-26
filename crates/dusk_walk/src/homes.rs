@@ -1,7 +1,8 @@
 //! Дома на колёсах, которые стоят на карте: включённые фары, открытая дверь,
-//! тент, выдвинутый не до конца, как на заставке.
+//! тент, выдвинутый не до конца, как на заставке, дым из трубы.
 
 use bevy::prelude::*;
+use dusk_world::DuskAssets;
 use home_walk::home::{Home, Loading};
 use home_walk::physics::Door;
 
@@ -12,7 +13,7 @@ pub struct MapHomesPlugin;
 
 impl Plugin for MapHomesPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (headlights, short_awning, open_doors.run_if(|l: Res<Loading>| l.done())));
+        app.add_systems(Update, (headlights, chimneys, short_awning, open_doors.run_if(|l: Res<Loading>| l.done())));
     }
 }
 
@@ -35,6 +36,22 @@ fn headlights(mut commands: Commands, new: Query<(Entity, &Name), Added<Name>>) 
         }
     }
 }
+
+/// Узел `smoke_point` дымит, пока дом стоит и пока едет.
+fn chimneys(mut commands: Commands, new: Query<(Entity, &Name), Added<Name>>, wait: Query<Entity, With<Cold>>, assets: Option<Res<DuskAssets>>, mut meshes: ResMut<Assets<Mesh>>) {
+    for (e, _) in new.iter().filter(|(_, n)| n.as_str() == "smoke_point") {
+        commands.entity(e).insert(Cold);
+    }
+    let Some(assets) = assets else { return };
+    for e in &wait {
+        let smoke = assets.smoke(&mut meshes);
+        commands.entity(e).remove::<Cold>().with_child((smoke, Transform::from_scale(Vec3::new(0.42, 3.4, 0.42))));
+    }
+}
+
+/// Труба ещё без дыма: материал мира не готов.
+#[derive(Component)]
+struct Cold;
 
 /// Корень дома, в котором лежит деталь.
 fn home_of<'a>(mut e: Entity, parents: &Query<&ChildOf>, homes: &'a Query<&Home>) -> Option<&'a Home> {

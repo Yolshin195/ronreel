@@ -15,4 +15,4 @@ path = "src/main.rs"
 home_walk = { path = "../home_walk" }
 serde = { version = "1", features = ["derive"] }
 avian3d = "0.8"
-bevy = { version = "0.20.1", default-features = false }
+bevy = { version = "0.20.1", default-features = false, features = ["jpeg"] }

@@ -146,6 +146,12 @@ fn whale() {
 }
 
 #[test]
+fn steam() {
+    let (f, x) = (1.1, 0.01);
+    tour("steam", [Vec3::new(x, 0.0, -2.8), Vec3::new(x, f, -1.08), Vec3::new(x, f, -0.1)], &["sofa", "desk", "bed"], Vec3::new(0.0, f, 0.02), &[Vec3::new(x, f, 0.0)]);
+}
+
+#[test]
 fn bus() {
     let f = 0.97;
     tour("bus", [Vec3::new(1.88, 0.0, 2.2), Vec3::new(1.88, f, 0.5), Vec3::new(1.88, f, 0.1)], &["wheel", "sofa", "bed"], Vec3::new(0.0, f, -0.22), &[Vec3::new(-0.3, f, -0.22), Vec3::new(0.45, f, 0.22)]);
@@ -174,7 +180,7 @@ fn vehicle_files_match_models() {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/homes");
     let mut app = app();
     let mut q = app.world_mut().query::<(&Home, &Vehicle)>();
-    assert_eq!(q.iter(app.world()).count(), 4);
+    assert_eq!(q.iter(app.world()).count(), 5);
     for (h, c) in q.iter(app.world()) {
         let glb = std::fs::read(format!("{dir}/shells/{}.glb", h.0.shell)).unwrap();
         let json = String::from_utf8_lossy(&glb[20..20 + u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize]).into_owned();
@@ -192,7 +198,7 @@ fn vehicle_files_match_models() {
 /// и возвращает съёмное только у той машины, где стоит герой.
 #[test]
 fn keys_open_cab_sit_and_strip() {
-    for name in ["cricket", "bruin", "whale"] {
+    for name in ["cricket", "bruin", "whale", "steam"] {
         let mut app = App::new();
         let mut camp: data::CampDef = data::parse("lot", include_str!("../../../assets/homes/lot.ron")).unwrap();
         app.add_plugins((
@@ -246,8 +252,11 @@ fn keys_open_cab_sit_and_strip() {
             app.world_mut().resource_mut::<ButtonInput<KeyCode>>().release(k);
             run(app, 2.0);
         };
-        assert_eq!(label(&app), "Открыть дверь", "{name}");
-        press(&mut app, KeyCode::KeyE);
+        // у повозки площадка водителя открытая, дверей кабины нет
+        if name != "steam" {
+            assert_eq!(label(&app), "Открыть дверь", "{name}");
+            press(&mut app, KeyCode::KeyE);
+        }
         assert_eq!(label(&app), "Сесть за руль", "{name}");
         press(&mut app, KeyCode::KeyE);
         assert!(app.world().resource::<walk::Seated>().0.is_some(), "{name}: не сел");
@@ -261,7 +270,7 @@ fn keys_open_cab_sit_and_strip() {
             assert_eq!(c.bare, e == body, "{}", c.def.title);
             if e == body { mine = c.parts.clone() } else { other += 1 }
         }
-        assert_eq!(other, 3);
+        assert_eq!(other, 4);
         assert!(mine.iter().all(|e| app.world().get::<Visibility>(*e) == Some(&Visibility::Hidden)));
     }
 }

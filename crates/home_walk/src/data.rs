@@ -13,6 +13,9 @@ pub struct HomeDef {
     pub title: String,
     /// Модель кузова: `homes/shells/<shell>.glb`.
     pub shell: String,
+    /// Есть ли `homes/driving/<shell>.ron`: числа для езды.
+    #[serde(default = "yes")]
+    pub drives: bool,
     #[serde(default)]
     pub doors: Vec<DoorDef>,
     #[serde(default)]
@@ -30,6 +33,10 @@ pub struct HomeDef {
     /// Коробки стен: центр и полный размер.
     #[serde(default)]
     pub colliders: Vec<(V3, V3)>,
+}
+
+fn yes() -> bool {
+    true
 }
 
 /// Дверь на петле. Полотно — узел кузова `node` или отдельная модель `model`.

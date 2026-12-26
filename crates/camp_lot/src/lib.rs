@@ -1,5 +1,6 @@
 //! Стоянка домов на колёсах: участок с двумя заездами, четыре дома с
-//! открытыми дверями и тентами, общий костёр. Один кусок любой карты.
+//! открытыми дверями и тентами, общий костёр, а за южным забором — паровая
+//! повозка (опыт с рисованным видом, см. [`paint`]). Один кусок любой карты.
 //!
 //! ```ignore
 //! app.add_plugins(CampLotPlugin { at: Transform::from_xyz(25.0, -43.77, -196.0) });
@@ -10,6 +11,7 @@
 //! Нужны `HomePhysicsPlugin`, `PlayerPlugin` и `WalkPlugin` из `home_walk`;
 //! солнце, небо и герой — забота карты.
 
+pub mod paint;
 pub mod vehicle;
 
 use bevy::prelude::*;
@@ -49,7 +51,7 @@ impl Plugin for CampLotPlugin {
         // пока стоянки нет, мир считается незагруженным
         app.world_mut().resource_mut::<Loading>().total += 1;
         let at = self.at;
-        app.add_plugins((VehiclePlugin, RangePlugin))
+        app.add_plugins((VehiclePlugin, RangePlugin, paint::PaintPlugin))
             .add_systems(Startup, move |mut commands: Commands, s: Res<AssetServer>| {
                 commands.insert_resource(Lot {
                     at,
