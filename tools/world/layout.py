@@ -96,7 +96,8 @@ def zat(Z,t,closed): return np.interp(t,np.arange(len(Z)+(1 if closed else 0)),n
 for o,i in((STATION,9*LN-4),(TOWN,11*LN),(CAMP,15*LN)): o['z']=float(LZ[i])-.02
 def road_w(x,y,spur): r=np.hypot(x,y); return 2.9+(np.maximum(r-340,0)*.0062 if spur else r*0)
 BED=.16                      # насколько полотно выше земли рядом
-def H(x,y,meadow=True):
+def H0(x,y,meadow=True):
+    """земля долины без дальней деревни"""
     x=np.asarray(x,float);y=np.asarray(y,float); h=base_h(x,y)
     for o in(STATION,TOWN,CAMP): w=flat(o,x,y); h=h*(1-w)+o['z']*w
     d,t=dist(LOOP,x,y,True); p,_=plateau(x,y); steep=ss(.02,.2,p)*ss(.99,.9,p); q=26+10*steep; q=14+(q-14)*ss(28,45,np.hypot(x+8,y+4)); w=ss(q,8,d); h=h*(1-w)+(zat(LZ,t,True)-BED)*w
@@ -104,6 +105,39 @@ def H(x,y,meadow=True):
     # под самой поляной земля чуть ниже: там своя подробная сетка
     if meadow: s=sdist(EDGE,x,y); h=np.where(s>0,np.minimum(h,gz(x,y)-1.4*ss(.4,3.,s)-.03),h)
     return h
+# --- дальняя деревня: дорога от кольца через лес, ручей с мостом, ровная терраса
+VC=(-1010.,-640.)                                                     # середина деревни
+JUNC=20*LN+11                                                        # где просёлок уходит с кольца
+VIL=crom([tuple(LOOP[JUNC]),(-222,-141),(-262,-163),(-330,-206),(-405,-200),(-462,-138),(-545,-100),(-640,-122),(-705,-192),(-790,-232),(-882,-206),(-970,-224),(-1052,-206),(-1128,-262),(-1146,-346),(-1098,-410),(-1030,-420),(-962,-424),(-908,-448),(-890,-494),(-924,-526),(-974,-524),(-1005,-548),(-1009,-592),(-1010,-624)],16)
+VILLAGE=dict(c=VC,r=(78,84))
+CREEK=crom([(-1130,-588),(-1106,-566),(-1066,-574),(-1034,-561),(-1006,-557),(-968,-565),(-930,-551),(-906,-556),(-884,-546)],12)
+VD=np.r_[0,np.cumsum(np.hypot(*np.diff(VIL,axis=0).T))]              # метры от кольца
+BRIDGE=float(VD[np.argmin(np.hypot(VIL[:,0]+1006,VIL[:,1]+557))])
+def _vil_z():
+    z0=H0(VIL[:,0],VIL[:,1]); d,t=dist(LOOP,VIL[:,0],VIL[:,1],True); lz=np.interp(t,np.arange(len(LZ)+1),np.r_[LZ,LZ[0]]); zv=VZ0
+    fix=ss(34,9,d)*(VD<60); k1=ss(BRIDGE-40,BRIDGE-12,VD); s=np.arange(0,VD[-1],2.); z=np.interp(s,VD,z0); f=np.interp(s,VD,fix); l=np.interp(s,VD,lz); k=np.interp(s,VD,k1)
+    for i in range(1500):
+        z=smooth(z,1,False)
+        if i%5==0: z=z*(1-f)+l*f; z=z*(1-k)+zv*k; z=np.maximum(z,l[0]-.085*s)
+    z=z*(1-f)+l*f; z=smooth(z*(1-k)+zv*k,40,False); return np.interp(VD,s,z)
+VZ0=float(np.mean(H0(np.array([VC[0]+a for a in(-40,0,40)]),np.array([VC[1]+a for a in(-20,0,20)]))))
+VZ=_vil_z(); VILLAGE['z']=VZ0
+def creek(x,y):
+    """расстояние до ручья, ширина воды и её уровень"""
+    d,t=dist(CREEK,x,y); n=len(CREEK)-1; w=1.7+.5*vn(np.asarray(t)*.35,np.asarray(t)*0,12)+5.2*np.exp(-((t-28)/5.5)**2); return d,w,VZ0-1.15-.5*(t/n)
+def vil_near(x,y): d,_=dist(VIL,x,y); return d
+def H(x,y,meadow=True):
+    x=np.asarray(x,float);y=np.asarray(y,float); h=H0(x,y,meadow)
+    if not np.any((x<-150)&(y<-60)): return h
+    w=ss(1.75,1.0,np.hypot((x-VC[0])/VILLAGE['r'][0],(y-VC[1])/VILLAGE['r'][1])); h=h*(1-w)+VZ0*w
+    d,t=dist(VIL,x,y); dl,_=dist(LOOP,x,y,True); w=ss(27,6.5,d)*ss(5.,12,dl); h=h*(1-w)+(np.interp(t,np.arange(len(VZ)),VZ)-BED*.6)*w
+    d,w,z=creek(x,y); k=ss(w+3.4,w*.55,d); end=ss(.0,1.,np.minimum(np.hypot(x-CREEK[0][0],y-CREEK[0][1]),np.hypot(x-CREEK[-1][0],y-CREEK[-1][1]))/14); b=ss(26,9,d)*end; hh=h*(1-b)+VZ0*b; return hh*(1-k*end)+(z-.75)*k*end
+VKEYS=set()                                                          # квадраты, которых раньше не было
+for _i in range(-22,0):
+    for _j in range(-16,2):
+        if X0<=_i*CH<X1 and Y0<=_j*CH<Y1: continue
+        _q=np.array([(_i*CH+a,_j*CH+b) for a in(0,32,64) for b in(0,32,64)],float); _d=np.min(np.hypot(np.maximum(abs(VIL[:,0]-_i*CH-32)-32,0),np.maximum(abs(VIL[:,1]-_j*CH-32)-32,0)))
+        if _d<40 or np.hypot(max(abs(VC[0]-_i*CH-32)-32,0),max(abs(VC[1]+0-_j*CH-32)-32,0))<112: VKEYS.add((_i,_j))
 def gm(x,y):
     """земля самой поляны; у края, где дальше ровное плато, сходится с картой без ступеньки"""
     x=np.asarray(x,float);y=np.asarray(y,float); p,_=plateau(x,y); k=ss(3,0,sdist(EDGE,x,y))*ss(.85,.97,p)

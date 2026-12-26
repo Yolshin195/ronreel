@@ -2,6 +2,7 @@
 from layout import *
 from kit import _h
 c_=lambda h:hexc(h)[None]
+TINT=[]                       # кто ещё красит землю (деревня)
 def surface(P,F,g):
     """раскраска граней земли: луга, скалы, снег, берег (формулы заставки) + площадки карты"""
     C=P[F].mean(1); N=np.cross(P[F[:,1]]-P[F[:,0]],P[F[:,2]]-P[F[:,0]]); N/=np.linalg.norm(N,axis=1)[:,None]+1e-12
@@ -17,6 +18,7 @@ def surface(P,F,g):
     dl,_=dist(LOOP,cx,cy,True); q=(ss(6.8,4.2,dl+1.6*(fbm(cx/5,cy/5,33,2)-.5)*2)*.55)
     for o,a in((STATION,.85),(CAMP,.45),(TOWN,.5)): q=np.maximum(q,flat(o,cx,cy,1.12)*a*ss(.25,.6,fbm(cx/14,cy/14,37,2)+(.3 if o is STATION else 0)))
     q=q[:,None]*(cr<460)[:,None]; col=col*(1-q)+c_('#C39A6B')*q
+    for f in TINT: col=f(cx,cy,col)
     # у поляны трава того же тона, что на самой поляне
     m=(ss(60,16,np.hypot(cx+8,cy+3))*(pl>.9))[:,None]; kk=fbm(cx/1.7,cy/1.7,7,3)[:,None]; col=col*(1-m)+(c_('#3E7F48')*(1-kk)+c_('#7FA848')*kk)*m
     return F,col*(1+g.uniform(-.09,.09,(len(col),1)))
@@ -25,6 +27,9 @@ def grid(x,y,z,g,skip=None):
     if skip is not None: k=~skip(P,np.stack([a,b,c,d],1)); a,b,c,d,q=a[k],b[k],c[k],d[k],q[k]
     q=q[:,None]; return P,np.concatenate([np.where(q,np.stack([a,b,c],1),np.stack([a,b,d],1)),np.where(q,np.stack([a,c,d],1),np.stack([b,c,d],1))])
 STEP=CH/24
+def node_xyz(gx,gy):
+    """вершина земли по номеру узла сетки (квадрат — 24 клетки)"""
+    jit=.36*STEP; x=gx*STEP+(_h(gx,gy,501)-.5)*2*jit; y=gy*STEP+(_h(gx,gy,502)-.5)*2*jit; return np.stack([x,y,H(x,y)],-1)
 def ground(i,j):
     """квадрат карты: вершины сдвинуты случайно, но одинаково у соседей — без щелей"""
     n=24; u=np.arange(n+1); gx,gy=np.meshgrid(i*n+u,j*n+u); jit=.36*STEP; x=gx*STEP+(_h(gx,gy,501)-.5)*2*jit; y=gy*STEP+(_h(gx,gy,502)-.5)*2*jit
@@ -67,14 +72,16 @@ def roads():
                 c=c*g.uniform(.95,1.05); b.raw([R_[a][i],R_[a+1][i],R_[a+1][k],R_[a][k]],[(0,1,2,3)],[c],mt=kind)
     return out
 ROAD_KINDS=[KIND['matte'],KIND['asphalt']]
-def in_map(k): return X0/CH<=k[0]<X1/CH and Y0/CH<=k[1]<Y1/CH
-def far_land():
+def in_map(k): return k in VKEYS or X0/CH<=k[0]<X1/CH and Y0/CH<=k[1]<Y1/CH
+def far_land(patch=None):
     """горы и долина за границей карты: круговая сетка, подробная там, куда смотрит заставка"""
     g=np.random.default_rng(5); A=np.radians(np.r_[np.linspace(-48,48,230),np.linspace(48,312,130)[1:]]); Rr=np.r_[np.geomspace(190,1200,64),np.geomspace(1200,4200,86)[1:],np.geomspace(4200,9000,18)[1:]]
     a,r=np.meshgrid(A,Rr); j=g.uniform(-.38,.38,a.shape); j[:,[0,-1]]=0; a=a+j*np.gradient(A)[None]; dr=np.gradient(Rr)[:,None]; j=g.uniform(-.38,.38,r.shape); j[:,-1]=j[:,0]; r=r+j*dr; x=r*np.sin(a); y=r*np.cos(a); m=4.
     out=np.maximum(np.maximum(X0-x,x-X1),np.maximum(Y0-y,y-Y1)); z=H(x,y)-1.2*ss(30,0,out)
     def skip(P,q): X,Y=P[q][...,0],P[q][...,1]; return ((X>X0+m)&(X<X1-m)&(Y>Y0+m)&(Y<Y1-m)).all(1)
-    P,F=grid(x,y,z,g,skip); F,col=surface(P,F,g); b=MB(); b.raw(P,F,col); return b
+    P,F=grid(x,y,z,g,skip)
+    if patch: P,F=patch(P,F)
+    F,col=surface(P,F,g); b=MB(); b.raw(P,F,col); return b
 def water():
     b=MB(); b.quad([(-9000,-9000,FL),(9000,-9000,FL),(9000,9000,FL),(-9000,9000,FL)],'#2D6E8C',j=0); return b
 def wheel(b):
@@ -163,7 +170,7 @@ def scatter(n_far=5200,keep=()):
     """лес: [(порода, x, y, z, поворот, размер, оттенок)]. keep — круги без деревьев"""
     g=np.random.default_rng(9); out=[]
     def pick(x,y,limit,mapped):
-        r=np.hypot(x,y); az=np.degrees(np.arctan2(x,y)); m=fbm(x/110,y/110,101,3); z=H(x,y); sl=np.hypot(H(x+3,y)-z,H(x,y+3)-z)/3
+        r=np.hypot(x,y); az=np.degrees(np.arctan2(x,y)); m=fbm(x/110,y/110,101,3); z=H0(x,y); sl=np.hypot(H0(x+3,y)-z,H0(x,y+3)-z)/3
         dr=np.minimum(dist(LOOP,x,y,True)[0],dist(SPUR,x,y)[0]); dense=np.where((az>19)&(az<120),.63,.53); ok=(m>dense)|(g.random(len(x))<.035); ok&=(dr>9.5+np.maximum(r-300,0)*.012)&(z>FL+2.6)&(sl<.55)&(z<FL+230)
         pl,_=plateau(x,y); ok&=(np.hypot(x+7,y+2)>30)
         for o,k in((TOWN,1.12),(STATION,1.15),(CAMP,1.08)): ok&=np.hypot((x-o['c'][0])/o['r'][0],(y-o['c'][1])/o['r'][1])>k

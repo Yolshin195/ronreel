@@ -53,6 +53,8 @@ pub fn run(assets: String, def: SceneDef, start: Option<String>, phone: phone::O
         companion::CompanionPlugin,
         // стоянка у западного края карты: въездом к дороге
         camp_lot::CampLotPlugin { at: Transform::from_translation(CAMP).with_rotation(Quat::from_rotation_y(std::f32::consts::PI)) },
+        // дальняя деревня: просёлок уходит с кольца на запад
+        village::VillagePlugin { file: format!("worlds/{world}/dusk.village.ron") },
     ))
     .add_plugins(crate::walk_phone::WalkPhonePlugin(phone))
     .add_plugins(crate::valley::ValleyMcp { port })

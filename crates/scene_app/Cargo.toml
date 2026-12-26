@@ -10,6 +10,7 @@ dusk_world = { path = "../dusk_world" }
 dusk_walk = { path = "../dusk_walk" }
 home_drive = { path = "../home_drive" }
 camp_lot = { path = "../camp_lot" }
+village = { path = "../village" }
 companion = { path = "../companion" }
 home_walk = { path = "../home_walk" }
 phone = { path = "../phone" }

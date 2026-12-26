@@ -91,9 +91,7 @@ fn show(
         .filter(|(_, d)| *d < 70.0)
         .map(|(s, _)| s.1.as_str())
         .unwrap_or("Долина");
-    let (x0, x1, z0, z1) = w.0.limits;
-    let q = p.translation;
-    let edge = (q.x - x0).min(x1 - q.x).min(q.z - z0).min(z1 - q.z) < 6.0;
+    let edge = w.0.near_edge(p.translation, 9.0);
     let list: Vec<_> = w.0.starts.iter().enumerate().map(|(i, s)| format!("{} {}", i + 1, s.1.to_lowercase())).collect();
     if let Some(v) = driving.car.and_then(|c| cars.get(c).ok()) {
         text.0 = format!(

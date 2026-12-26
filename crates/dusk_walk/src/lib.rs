@@ -25,6 +25,12 @@ use serde::Deserialize;
 pub struct WalkDef {
     /// Откуда начать: ключ, название, где ноги, куда смотрит (градусы).
     pub starts: Vec<(String, String, Vec3, f32)>,
+    /// Места без клавиши и названия на экране: только `--walk <ключ>`.
+    #[serde(default)]
+    pub hidden: Vec<(String, String, Vec3, f32)>,
+    /// Квадраты карты, по которым можно ходить. Пусто — весь прямоугольник `limits`.
+    #[serde(default)]
+    pub squares: Vec<(i32, i32)>,
     /// Край обрыва: ломаные, за которые герой не шагнёт.
     pub edges: Vec<Vec<Vec3>>,
     /// Границы карты: x от и до, z от и до.
@@ -33,6 +39,28 @@ pub struct WalkDef {
     pub water: f32,
     /// Кадр заставки: где камера, поворот и наклон, вертикальный угол (градусы).
     pub photo: (Vec3, f32, f32, f32),
+}
+
+impl WalkDef {
+    /// Место по номеру: сначала с клавишами, потом скрытые.
+    pub fn spot(&self, n: usize) -> Option<&(String, String, Vec3, f32)> {
+        self.starts.iter().chain(&self.hidden).nth(n)
+    }
+
+    pub fn find(&self, key: &str) -> Option<usize> {
+        self.starts.iter().chain(&self.hidden).position(|s| s.0 == key)
+    }
+
+    /// Есть ли под точкой карта.
+    pub fn holds(&self, p: Vec3) -> bool {
+        let (x0, x1, z0, z1) = self.limits;
+        if self.squares.is_empty() { p.x > x0 && p.x < x1 && p.z > z0 && p.z < z1 } else { self.squares.contains(&solid::chunk_at(p)) }
+    }
+
+    /// Ближе ли до края карты, чем `d`.
+    pub fn near_edge(&self, p: Vec3, d: f32) -> bool {
+        [Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z].iter().any(|s| !self.holds(p + *s * d))
+    }
 }
 
 #[derive(Resource, Clone)]
@@ -84,8 +112,8 @@ fn read_def(mut c: Commands, src: Option<Res<Source>>, defs: Res<Assets<WalkDef>
     if players.is_empty() {
         return;
     }
-    let n = src.1.as_ref().and_then(|k| d.starts.iter().position(|s| s.0 == *k)).unwrap_or(0);
-    if let Some(k) = src.1.as_ref().filter(|k| d.starts.iter().all(|s| s.0 != **k)) {
+    let n = src.1.as_ref().and_then(|k| d.find(k)).unwrap_or(0);
+    if let Some(k) = src.1.as_ref().filter(|k| d.find(k).is_none()) {
         let all: Vec<_> = d.starts.iter().map(|s| s.0.as_str()).collect();
         warn!("нет места «{k}», есть: {}", all.join(", "));
     }
@@ -107,7 +135,7 @@ fn go_to(
         *wait = Some(m.0);
     }
     let (Some(n), Some(walk)) = (*wait, walk) else { return };
-    let (Ok((e, mut t, mut p, mut v)), Some(s)) = (player.single_mut(), walk.0.starts.get(n)) else { return };
+    let (Ok((e, mut t, mut p, mut v)), Some(s)) = (player.single_mut(), walk.0.spot(n)) else { return };
     *wait = None;
     if input.seated {
         return;
@@ -125,8 +153,8 @@ fn go_to(
 fn keep_on_map(walk: Option<Res<Walk>>, player: Query<&Transform, With<Player>>, mut go: MessageWriter<GoTo>) {
     let (Some(w), Ok(t)) = (walk, player.single()) else { return };
     if t.translation.y < w.0.water - 25.0 {
-        let near = |s: &(String, String, Vec3, f32)| (s.2 - t.translation).with_y(0.0).length();
-        let n = (0..w.0.starts.len()).min_by(|a, b| near(&w.0.starts[*a]).total_cmp(&near(&w.0.starts[*b])));
+        let near = |n: usize| w.0.spot(n).map_or(f32::MAX, |s| (s.2 - t.translation).with_y(0.0).length());
+        let n = (0..w.0.starts.len() + w.0.hidden.len()).min_by(|a, b| near(*a).total_cmp(&near(*b)));
         go.write(GoTo(n.unwrap_or(0)));
     }
 }

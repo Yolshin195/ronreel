@@ -244,6 +244,9 @@ fn place_camera(
 /// Внутри ли точка коробки салона: по полу и крыше из столкновений дома.
 pub fn in_home(h: &Home, gt: &GlobalTransform, p: Vec3) -> bool {
     let q = gt.affine().inverse().transform_point3(p);
+    if !h.0.room.is_empty() {
+        return h.0.room.iter().any(|(c, s)| (q - home_walk::home::v(*c)).abs().cmplt(home_walk::home::v(*s) / 2.0).all());
+    }
     let (mut lo, mut hi) = (Vec3::MAX, Vec3::MIN);
     for (c, s) in &h.0.colliders {
         let (c, s) = (home_walk::home::v(*c), home_walk::home::v(*s));

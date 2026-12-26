@@ -325,7 +325,7 @@ fn build(
             ));
         }
     }
-    let ring = road::Road::new(&world.road);
+    let ring = road::Road::new(&world.road).with_lane(&world.lane);
     for (name, at, speed) in &world.traffic {
         let Some(mesh) = lib.get(name) else { continue };
         road::spawn(&mut commands, mesh.clone(), mat.clone(), at * ring.length, *speed);

@@ -242,11 +242,14 @@ fn tour(
     };
     let ms = real.delta_secs() * 1000.0;
     t.frames = (t.frames.0.max(ms), t.frames.1 + ms, t.frames.2 + 1);
+    if t.trace && ms > 200.0 {
+        println!("долгий кадр {ms:.0} мс у {:.0}, шаг {now}", p.translation);
+    }
     let done = match &leg {
         Leg::Jump(k) => {
             view.leaving = true;
             view.photo = 0.0;
-            if let Some(n) = walk.0.starts.iter().position(|s| s.0 == *k) {
+            if let Some(n) = walk.0.find(k) {
                 go.write(GoTo(n));
             }
             true
@@ -399,7 +402,9 @@ fn tour(
                 println!("дом {:.2} крен {up:.1}° скорость {:.1} колёса {loads:?}", at.translation, car.speed);
             }
             t.top = t.top.max(car.speed * 3.6);
-            let there = d.length() < 4.0;
+            // точка осталась сзади, а впереди следующая — не возвращаемся
+            let past = d.x < 0.0 && d.length() < 14.0 && matches!(t.legs.get(now + 1), Some(Leg::Drive(_)));
+            let there = d.length() < 4.0 || past;
             if !there && t.time > 5.0 {
                 t.failed += 1;
                 println!("дом застрял по пути к {goal}: стоит {:.1}, крен {up:.0}°, на земле {} колёс", at.translation, car.grounded());

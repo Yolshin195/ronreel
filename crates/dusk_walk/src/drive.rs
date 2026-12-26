@@ -68,8 +68,35 @@ impl Autopilot {
     /// Поехать к месту: `from` — где дом сейчас, `heading` — куда смотрит носом.
     /// Едет по кольцу до ближайшей к месту точки дороги, в короткую сторону,
     /// если для неё не надо разворачиваться.
+    ///
+    /// Если место у дальней деревни — с кольца сворачивает на просёлок, из
+    /// деревни едет обратно по нему же.
     pub fn go(&mut self, road: &Road, from: Vec3, heading: Vec3, to: Vec3) {
         *self = default();
+        let (mut from, mut heading) = (from, heading);
+        let last = road.lane.len().saturating_sub(1);
+        match (road.on_lane(from), road.on_lane(to)) {
+            (Some(a), Some(b)) => {
+                let way: Vec<Vec3> = if a <= b { road.lane[a..=b].to_vec() } else { road.lane[b..=a].iter().rev().copied().collect() };
+                self.route.extend(way);
+                self.best = f32::MAX;
+                return;
+            }
+            (Some(a), None) => {
+                self.route.extend(road.lane[..=a].iter().rev());
+                (from, heading) = (road.lane[0], road.lane[0] - road.lane[2.min(last)]);
+            }
+            (None, Some(b)) => {
+                self.ring(road, from, heading, road.lane[0]);
+                self.route.extend(&road.lane[2.min(last)..=b]);
+                return;
+            }
+            (None, None) => {}
+        }
+        self.ring(road, from, heading, to);
+    }
+
+    fn ring(&mut self, road: &Road, from: Vec3, heading: Vec3, to: Vec3) {
         let (mut from, mut heading) = (from, heading);
         if from.distance(GLADE[0]) < 12.0 {
             self.route.extend(GLADE);
@@ -137,7 +164,9 @@ fn autopilot(
     let Some((at, car)) = state.car.and_then(|c| cars.get(c).ok()) else { return };
     let back = at.compute_affine().inverse();
     let flat = |p: Vec3| back.transform_point3(p.with_y(at.translation.y));
-    while auto.route.len() > 1 && flat(auto.route[0]).length() < 4.5 {
+    // до точки доехали или проскочили её в повороте
+    let past = |p: Vec3| p.length() < 4.5 || (p.x < 0.0 && p.length() < 14.0);
+    while auto.route.len() > 1 && past(flat(auto.route[0])) {
         auto.route.pop_front();
         auto.best = f32::MAX;
     }
@@ -326,9 +355,8 @@ fn steer(
     if keys.just_pressed(KeyCode::KeyT)
         && let Some(road) = road
     {
-        let (p, dir) = road.near(t.translation);
-        let dir = if dir.dot(f) < 0.0 { -dir } else { dir };
-        t.translation = p + dir.cross(Vec3::Y).normalize_or_zero() * 1.45 + Vec3::Y * 0.6;
+        let (p, dir) = road.back_to(t.translation, f);
+        t.translation = p + Vec3::Y * 0.6;
         t.rotation = Quat::from_rotation_y((-dir.z).atan2(dir.x));
         v.0 = Vec3::ZERO;
         w.0 = Vec3::ZERO;

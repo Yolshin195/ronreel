@@ -88,7 +88,7 @@ impl Plugin for VehiclePlugin {
 }
 
 /// Добавить дому всё, что касается машины.
-pub(crate) fn equip(commands: &mut Commands, s: &mut Spawner, body: Entity, tf: Transform, def: VehicleDef) {
+pub fn equip(commands: &mut Commands, s: &mut Spawner, body: Entity, tf: Transform, def: VehicleDef) {
     let mut seats = vec![];
     for c in &def.cab {
         let door = s.door(commands, body, tf, &c.door);

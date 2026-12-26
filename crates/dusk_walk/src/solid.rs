@@ -84,7 +84,7 @@ fn stream(
     commands.spawn((ground(Collider::cuboid(SIDE, 1.0, SIDE)), Transform::from_translation(mid), ChildOf(root)));
     for e in children.iter() {
         if let Ok((name, mesh)) = parts.get(e) {
-            if ["ground", "road", "meadow", "plaza"].contains(&name.as_str())
+            if ["ground", "road", "meadow", "plaza", "stones"].contains(&name.as_str())
                 && let Some(c) = meshes.get(mesh).and_then(mesh_shape)
             {
                 commands.spawn((ground(c), Transform::default(), ChildOf(root)));
@@ -168,6 +168,22 @@ fn borders(mut commands: Commands, walk: Option<Res<Walk>>, mut done: Local<bool
         for p in line.windows(2) {
             wall(p[0], p[1], 4.0, on_foot);
         }
+    }
+    // край карты: стенки по сторонам крайних квадратов, на три метра внутрь
+    const IN: f32 = 3.0;
+    for &(i, j) in &w.0.squares {
+        let c = |a: f32, b: f32| Vec3::new((i as f32 + a) * SIDE, -80.0, -(j as f32 + b) * SIDE);
+        let sides = [(-1, 0, (0.0, 0.0), (0.0, 1.0), Vec3::X), (1, 0, (1.0, 0.0), (1.0, 1.0), Vec3::NEG_X), (0, -1, (0.0, 0.0), (1.0, 0.0), Vec3::NEG_Z), (0, 1, (0.0, 1.0), (1.0, 1.0), Vec3::Z)];
+        for (di, dj, a, b, inward) in sides {
+            if !w.0.squares.contains(&(i + di, j + dj)) {
+                let (a, b) = (c(a.0, a.1) + inward * IN, c(b.0, b.1) + inward * IN);
+                let d = (b - a).normalize() * IN;
+                wall(a - d, b + d, 260.0, Layer::World.group());
+            }
+        }
+    }
+    if !w.0.squares.is_empty() {
+        return;
     }
     let (x0, x1, z0, z1) = w.0.limits;
     let c = |x, z| Vec3::new(x, -80.0, z);

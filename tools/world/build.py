@@ -14,6 +14,7 @@ sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
 from land import *; import camp, glb, vehicles
 try: import town
 except ImportError: town=None
+import village; TINT.append(village.ground_tint)
 HOMES=os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','..','assets','homes')
 OUT=os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','..','assets','worlds','dusk')
 K=[KIND[k] for k in('matte','glow','fire','leaf')]
@@ -43,7 +44,14 @@ def contents():
     """предметы, огни и дымы по квадратам (None — за границей карты)"""
     I={};F={};L={};S_={}
     put=lambda D,x,y,s:D.setdefault(key(x,y) if in_map(key(x,y)) else None,[]).append(s)
-    for k,x,y,z,a,s,t in scatter(keep=town.CLEAR if town else ()): put(I,x,y,item(k,x,y,z,a,s,t))
+    def old(k,x,y,z,a=0,s=1,t=1):
+        """то, что стояло до деревни: с просёлка убрать, остальное — на новую высоту"""
+        if key(x,y) in VKEYS: return
+        if x<-150 and y<-60:
+            if vil_near([x],[y])[0]<(8 if k in('fir','oak','aut','pink') else 3.4): return
+            z+=h1(x,y)-float(H0(np.array([x]),np.array([y]))[0])
+        put(I,x,y,item(k,x,y,z,a,s,t))
+    for t_ in scatter(keep=town.CLEAR if town else ()): old(*t_)
     for x,y,h,a in camp.FIRS: put(I,x,y,item('fir',x,y,g1(x,y),a,h))
     hx,hy,hr=camp.HERO; put(I,hx,hy,item('traveller',hx,hy,camp.hero_z(),math.radians(hr)))
     for n_,x,y,z,h,a in camp.grove(): put(I,x,y,item(n_,x,y,z-(.25 if n_=='fir' else 0),a,h))
@@ -62,7 +70,8 @@ def contents():
         a=g.uniform(0,6.28); r=g.uniform(20,150); x,y=300+r*math.cos(a)*1.25,1240+r*math.sin(a)*.8; put(I,x,y,item(f'van_{g.randrange(4)}',x,y,h1(x,y),g.uniform(0,6.3),g.uniform(3.4,5)))
     lamp(250,1200,h1(250,1200)+14,2e5,(1,.5,.18),260)
     for d,e,r,s in((6,8.6,900,5),(7.2,9.4,950,5),(5,9.9,920,4.4),(8.4,8.3,980,4.6),(3.8,8.9,960,4)): put(I,r*math.sin(math.radians(d)),r*math.cos(math.radians(d)),item('bird',r*math.sin(math.radians(d)),r*math.cos(math.radians(d)),r*math.tan(math.radians(e)),0,s))
-    if town: town.place(lambda name,x,y,z,yaw=0,s=1,t=1:put(I,x,y,item(name,x,y,z,yaw,s,t)),fire,lamp,smoke)
+    if town: town.place(old,fire,lamp,smoke)
+    village.place(lambda *a:put(I,a[1],a[2],item(*a)),fire,smoke)
     return I,F,L,S_
 def ron_chunk(k,D): return 'Chunk(\n'+''.join(f'    {n}: [\n'+''.join(f'        {s},\n' for s in d.get(k,[]))+'    ],\n' for n,d in zip(('items','fires','lamps','smokes'),D))+')\n'
 STYLE=open(os.path.join(os.path.dirname(os.path.abspath(__file__)),'style.ron')).read()
@@ -70,7 +79,7 @@ def world_ron(keys):
     P=lambda x,y,z:f'({r3(x)}, {r3(z)}, {r3(-y)})'; pl={'fire':(FIRE[0],FIRE[1],g1(*FIRE),0),'traveller':(camp.HERO[0],camp.HERO[1],camp.hero_z(),camp.HERO[2]),'station':(*STATION['c'],STATION['z'],0),'town':(*TOWN['c'],TOWN['z'],0),'camp':(*CAMP['c'],CAMP['z'],0)}
     if town: pl.update(town.places())
     return ('// Собрано tools/world/build.py. Вид (style) правится в tools/world/style.ron.\nWorld(\n    chunk: %d.0,\n'%CH+STYLE+'    chunks: ['+', '.join(f'({i}, {j})' for i,j in keys)+'],\n'
-        +'    // именованные места: где, поворот вокруг вертикали (градусы)\n    places: {\n'+''.join(f'        "{n}": (at: {P(x,y,z)}, yaw: {r3(a)}),\n' for n,(x,y,z,a) in pl.items())+'    },\n    // кольцевая дорога, середина полотна\n    road: ['+', '.join(P(x,y,z+.07) for (x,y),z in zip(LOOP,LZ))+'],\n    // кто едет по кольцу: модель, где (доля круга), скорость м/с (минус — навстречу)\n    traffic: ['+', '.join(f'("van_{k}", {a}, {v})' for k,a,v in((0,.305,7.5),(1,.44,-7),(2,.60,7.5),(3,.72,-8),(1,.93,7),(0,.13,-7.5)))+'],\n)\n')
+        +'    // именованные места: где, поворот вокруг вертикали (градусы)\n    places: {\n'+''.join(f'        "{n}": (at: {P(x,y,z)}, yaw: {r3(a)}),\n' for n,(x,y,z,a) in pl.items())+'    },\n    // кольцевая дорога, середина полотна\n    road: ['+', '.join(P(x,y,z+.07) for (x,y),z in zip(LOOP,LZ))+'],\n    // просёлок к дальней деревне, начинается на кольце\n    lane: ['+', '.join(P(x,y,z+.03) for (x,y),z in list(zip(VIL,VZ))[::3])+'],\n    // кто едет по кольцу: модель, где (доля круга), скорость м/с (минус — навстречу)\n    traffic: ['+', '.join(f'("van_{k}", {a}, {v})' for k,a,v in((0,.305,7.5),(1,.44,-7),(2,.60,7.5),(3,.72,-8),(1,.93,7),(0,.13,-7.5)))+'],\n)\n')
 def rim():
     """край обрыва на поляне: ломаные, за которые не шагнуть"""
     E=np.array(EDGE,float); n=len(E); P=np.concatenate([E[i]+(E[(i+1)%n]-E[i])*np.linspace(0,1,5)[:-1,None] for i in range(n)]); D=np.roll(P,-1,0)-np.roll(P,1,0); N=np.stack([-D[:,1],D[:,0]],1)/np.linalg.norm(D,axis=1)[:,None]; q=P+N*.22; q=np.where((sdist(EDGE,*q.T)>0)[:,None],q,P-N*.22)
@@ -82,12 +91,12 @@ def rim():
     return [c for c in out if len(c)>1]
 def starts():
     a,b,c=[H_ for H_ in(STATION,TOWN,CAMP)]; hx,hy,hr=camp.HERO
-    L=[('glade','Поляна',.55,-2.1,g1(.55,-2.1)+.05,-20),('town','Городок',44,268,None,-25),('station','Заправка',94,133,None,-60),('camp','Стоянка',2,199,None,-80),('road','Дорога у поляны',-13,-27,None,10),('steam','Паровая повозка',9.5,188.3,-43.7,152)]
+    L=[('glade','Поляна',.55,-2.1,g1(.55,-2.1)+.05,-20),('town','Городок',44,268,None,-25),('station','Заправка',94,133,None,-60),('camp','Стоянка',2,199,None,-80),('road','Дорога у поляны',-13,-27,None,10)]
     return [(k,n,x,y,h1(x,y)+.05 if z is None else z,r) for k,n,x,y,z,r in L]
-def walk_ron():
+def walk_ron(keys):
     P=lambda x,y,z:f'({r3(x)}, {r3(z)}, {r3(-y)})'
     return ('// Собрано tools/world/build.py: ходьба по карте.\nWalk(\n    // откуда начать: ключ, название, где ноги, куда смотрит\n    starts: [\n'+''.join(f'        ("{k}", "{n}", {P(x,y,z)}, {r}),\n' for k,n,x,y,z,r in starts())
-        +'    ],\n    // край обрыва\n    edges: [\n'+''.join('        ['+', '.join(P(*p) for p in c)+'],\n' for c in rim())+f'    ],\n    limits: ({X0+3}, {X1-3}, {-Y1+3}, {-Y0-3}),\n    water: {FL-.45},\n    // кадр заставки: камера, поворот, наклон, угол\n    photo: ((0, 3.8, 12), 0, -4.5, 39.76),\n)\n')
+        +'    ],\n    // места без клавиши и без названия на экране: только --walk <ключ>\n    hidden: [\n        ("village", "", '+P(*village.L_(1,44),VZ0+.05)+', 180),\n        ("fork", "", '+P(*VIL[4],VZ[4]+.1)+', 80),\n    ],\n    // квадраты карты, по которым можно ходить\n    squares: ['+', '.join(f'({i}, {j})' for i,j in keys)+'],\n    // край обрыва\n    edges: [\n'+''.join('        ['+', '.join(P(*p) for p in c)+'],\n' for c in rim())+f'    ],\n    limits: ({X0+3}, {X1-3}, {-Y1+3}, {-Y0-3}),\n    water: {FL-.45},\n    // кадр заставки: камера, поворот, наклон, угол\n    photo: ((0, 3.8, 12), 0, -4.5, 39.76),\n)\n')
 def map_ron():
     """что стоит на карте из набора домов: assets/homes/map.ron"""
     P=lambda x,y,z:f'({r3(x)}, {r3(z)}, {r3(-y)})'; g=random.Random(31); x,y=STATION['c']; z=STATION['z']; hx,hy,hr=HOUSE; it=[]
@@ -102,7 +111,7 @@ def map_ron():
     for k,l,cx,cy,q in(('chair_left','Сесть в левое кресло',-1.59,-1.69,37),('chair_right','Сесть в правое кресло',-.65,-1.23,18)):
         z0=g1(cx,cy); a=math.radians(q); fx_,fy_=math.sin(a),-math.cos(a)
         it.append(('camp_chair',cx,cy,z0,q)); chairs.append(f'        (key: "{k}", label: "{l}", kind: Sit, at: {P(cx,cy,z0)}, eye: {P(cx+.02*fx_,cy+.02*fy_,z0+1.16)}, yaw: {q-180}, pitch: -2, exit: {P(cx+.75*fx_,cy+.75*fy_,g1(cx+.75*fx_,cy+.75*fy_))}, reach: 1.3),\n')
-    return ('// Собрано tools/world/build.py: дома, вещи и места на большой карте.\n(\n    spawn: '+P(.55,-2.1,g1(.55,-2.1)+.05)+f',\n    spawn_yaw: -20,\n    homes: [\n        (home: "bus_glade", at: {P(hx,hy,0)}, yaw: {hr}),\n        (home: "claude", at: {P(22,173.7,CAMP["z"]+.107)}, yaw: 180),   // дощатый дом рядом со стоянкой\n    ],\n    items: [\n'
+    return ('// Собрано tools/world/build.py: дома, вещи и места на большой карте.\n(\n    spawn: '+P(.55,-2.1,g1(.55,-2.1)+.05)+f',\n    spawn_yaw: -20,\n    homes: [\n        (home: "bus_glade", at: {P(hx,hy,0)}, yaw: {hr}),\n        (home: "claude", at: {P(22.,173.7,CAMP["z"]+.107)}, yaw: 180),   // дощатый дом рядом со стоянкой\n    ],\n    items: [\n'
         +''.join(f'        (model: "{n}", at: {P(x,y,z)}, yaw: {yaw[0] if yaw else g.randrange(-5,6)}),\n' for n,x,y,z,*yaw in it)+'    ],\n    seats: [\n'+seat('log','Сесть у костра',lx,ly,lx,ly,g1(lx,ly)+1.22,-35,lx-.5,ly-.6)+''.join(chairs)+'    ],\n    colliders: [],\n    lights: [],\n)\n')
 def bus_glade():
     """автобус на поляне: тот же bus.ron, но стол и кресла заставки вместо вещей снаружи и свет заставки"""
@@ -114,20 +123,27 @@ def bus_glade():
     return '// Собрано tools/world/build.py из bus.ron. Править там.\n'+s.replace('name: "bus"','name: "bus_glade"')
 if __name__=='__main__':
     t=time.time(); what=(sys.argv[1] if len(sys.argv)>1 else 'pieces,far,chunks,world').split(','); os.makedirs(OUT+'/chunks',exist_ok=True); say=lambda *a:print('%5.1f с'%(time.time()-t),*a,flush=True)
-    keys=[(i,j) for i in range(X0//CH,X1//CH) for j in range(Y0//CH,Y1//CH)]
+    old=[(i,j) for i in range(X0//CH,X1//CH) for j in range(Y0//CH,Y1//CH)]; keys=old+sorted(VKEYS)
     if 'pieces' in what: s=glb.write(OUT+'/pieces.glb',pieces()); say('pieces',s)
     rd=roads() if 'far' in what or 'chunks' in what else {}; say('дороги')
+    st_=rng.getstate(); vr,vp,vc=(village.dirt_road(),village.plaza_parts(),village.creek_parts()) if 'chunks' in what else ({},{},{}); rng.setstate(st_)   # старые квадраты не меняются
     if 'far' in what:
         fr=MB()
         for k,b in rd.items():
             if not in_map(k): [fr.raw(v,[],[]) for v in b.v]; fr.f+=[tuple(i+fr.n-b.n for i in q) for q in b.f]; fr.c+=b.c; fr.m+=b.m
         stone=[KIND['stone'],KIND['glow'],KIND['fire'],KIND['leaf']]
-        say('far',glb.write(OUT+'/far.glb',{'land':far_land().tris([0]),'water':water().tris([KIND['water']]),'wheel':one(wheel,kinds=stone),'road':fr.tris(ROAD_KINDS),'clouds':clouds().tris([KIND['cloud']])}))
+        say('far',glb.write(OUT+'/far.glb',{'land':far_land(lambda P,F:village.patch_far(P,F,set(keys))).tris([0]),'water':water().tris([KIND['water']]),'wheel':one(wheel,kinds=stone),'road':fr.tris(ROAD_KINDS),'clouds':clouds().tris([KIND['cloud']])}))
     if 'chunks' in what:
         mb,st,gr=camp.meadow(); tot=0
         for k in keys:
-            m={'ground':ground(*k).tris([0])}
+            b=ground(*k); k in VKEYS and village.skirt(*k,b,set(keys)); m={'ground':b.tris([0])}
             if k in rd: m['road']=rd[k].tris(ROAD_KINDS)
+            if k in vr:
+                p,c=vr[k].tris([0]); m['road']=(np.concatenate([m['road'][0],p]),np.concatenate([m['road'][1],c])) if 'road' in m else (p,c)
+            if k in vp: m['plaza']=vp[k].tris([0])
+            if k in vc:
+                if vc[k][0].f: m['creek']=vc[k][0].tris([KIND['water']])
+                if vc[k][1].f: m['stones']=vc[k][1].tris([0])
             if town and k in town.GROUND: m['plaza']=town.GROUND[k]().tris(K)
             if k==(-1,-1): m['meadow']=mb.tris(K); m['wires']=st.tris(K); m['grass']=gr.tris([KIND['leaf']])
             tot+=sum(glb.write(f'{OUT}/chunks/{k[0]}_{k[1]}.glb',m).values())
@@ -135,4 +151,4 @@ if __name__=='__main__':
     if 'world' in what:
         D=contents(); say('предметы',sum(map(len,D[0].values())))
         for k in keys: open(f'{OUT}/chunks/{k[0]}_{k[1]}.chunk.ron','w').write(ron_chunk(k,D))
-        open(f'{OUT}/chunks/far.chunk.ron','w').write(ron_chunk(None,D)); open(OUT+'/dusk.world.ron','w').write(world_ron(keys)); open(OUT+'/dusk.walk.ron','w').write(walk_ron()); open(HOMES+'/map.ron','w').write(map_ron()); open(HOMES+'/bus_glade.ron','w').write(bus_glade()); say('world.ron')
+        open(f'{OUT}/chunks/far.chunk.ron','w').write(ron_chunk(None,D)); open(OUT+'/dusk.world.ron','w').write(world_ron(keys)); open(OUT+'/dusk.walk.ron','w').write(walk_ron(keys)); open(HOMES+'/map.ron','w').write(map_ron()); open(HOMES+'/bus_glade.ron','w').write(bus_glade()); open(OUT+'/dusk.village.ron','w').write(village.village_ron()); [open(HOMES+f'/{n}.ron','w').write(village.home_ron(n)) for n,_,_ in village.HOMES_]; say('world.ron')

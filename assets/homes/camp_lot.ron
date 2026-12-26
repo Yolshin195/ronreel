@@ -9,10 +9,8 @@
         (home: "cricket", at: (-5.05, 0, 3.75), yaw: 0),
         (home: "bruin", at: (-6.25, 0, -3.75), yaw: 0),
         (home: "whale", at: (-6.25, 0, -11.25), yaw: 0),
-        (home: "steam", at: (21.6, -0.06, -15.5), yaw: 194),   // у южного въезда, носом во двор
     ],
     items: [
-        (model: "pad_steam", at: (21.6, -0.06, -15.5), yaw: 194),
         (model: "pad_house", at: (3, 0, -22.3), yaw: 180),   // дощатый дом ставит map.ron
     ],
     seats: [

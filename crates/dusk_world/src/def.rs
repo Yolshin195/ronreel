@@ -93,6 +93,9 @@ pub struct WorldDef {
     pub places: BTreeMap<String, Place>,
     /// Середина полотна кольцевой дороги (последняя точка соединяется с первой).
     pub road: Vec<Vec3>,
+    /// Просёлок: ломаная от кольца до дальней деревни.
+    #[serde(default)]
+    pub lane: Vec<Vec3>,
     /// Кто едет по кольцу: модель, доля круга в начале, скорость м/с (минус — навстречу).
     #[serde(default)]
     pub traffic: Vec<(String, f32, f32)>,

@@ -1,0 +1,15 @@
+[package]
+name = "village"
+version.workspace = true
+edition.workspace = true
+description = "Дальняя деревня из дерева: дома, вещи, таверна и домик, куда можно зайти, паровая повозка"
+
+[dependencies]
+home_walk = { path = "../home_walk" }
+camp_lot = { path = "../camp_lot" }
+serde = { version = "1", features = ["derive"] }
+avian3d = "0.8"
+bevy = { version = "0.20.1", default-features = false, features = ["jpeg"] }
+
+[dev-dependencies]
+bevy = { version = "0.20.1", default-features = false, features = ["jpeg", "bevy_gltf"] }

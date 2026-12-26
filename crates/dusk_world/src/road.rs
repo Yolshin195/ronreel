@@ -13,6 +13,8 @@ pub struct Road {
     /// Путь от начала до каждой точки.
     along: Vec<f32>,
     pub length: f32,
+    /// Просёлок от кольца до дальней деревни.
+    pub lane: Vec<Vec3>,
 }
 
 impl Road {
@@ -22,7 +24,37 @@ impl Road {
             total.push(total.last().unwrap() + a.distance(*b));
         }
         let length = total.pop().unwrap_or(0.0);
-        Self { points: points.to_vec(), along: total, length }
+        Self { points: points.to_vec(), along: total, length, lane: vec![] }
+    }
+
+    pub fn with_lane(mut self, lane: &[Vec3]) -> Self {
+        self.lane = lane.to_vec();
+        self
+    }
+
+    /// Ближайшая точка просёлка: номер, если до неё ближе, чем до кольца.
+    pub fn on_lane(&self, p: Vec3) -> Option<usize> {
+        let far = |q: Vec3| (q - p).with_y(0.0).length();
+        let i = (0..self.lane.len()).min_by(|a, b| far(self.lane[*a]).total_cmp(&far(self.lane[*b])))?;
+        (far(self.lane[i]) + 1.0 < far(self.near(p).0)).then_some(i)
+    }
+
+    /// Куда вернуть машину: место на ближайшей дороге и куда она идёт.
+    /// `forward` — куда машина смотрит. На кольце — своя полоса, просёлок
+    /// узкий, там середина.
+    pub fn back_to(&self, p: Vec3, forward: Vec3) -> (Vec3, Vec3) {
+        let (at, dir, side) = match self.on_lane(p) {
+            Some(i) => {
+                let i = i.clamp(1, self.lane.len().max(3) - 2);
+                (self.lane[i], (self.lane[i + 1] - self.lane[i - 1]).normalize_or(Vec3::NEG_Z), 0.0)
+            }
+            None => {
+                let (at, dir) = self.near(p);
+                (at, dir, 1.45)
+            }
+        };
+        let dir = if dir.dot(forward) < 0.0 { -dir } else { dir };
+        (at + dir.cross(Vec3::Y).normalize_or_zero() * side, dir)
     }
 
     /// Сколько метров от начала до ближайшего к `p` места дороги.
@@ -110,6 +142,16 @@ pub fn drive(w: Res<WorldTime>, road: Option<Res<Road>>, busy: Res<Obstacles>, m
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lane_takes_over_where_it_is_closer() {
+        let r = Road::new(&[Vec3::ZERO, Vec3::X * 10.0, Vec3::new(10.0, 0.0, 10.0), Vec3::Z * 10.0]).with_lane(&[Vec3::ZERO, Vec3::X * -20.0, Vec3::X * -40.0, Vec3::X * -60.0]);
+        assert_eq!(r.on_lane(Vec3::new(-41.0, 3.0, 2.0)), Some(2));
+        assert_eq!(r.on_lane(Vec3::new(9.0, 0.0, 5.0)), None);
+        // едет домой, к кольцу: середина просёлка, носом к кольцу
+        let (p, d) = r.back_to(Vec3::new(-41.0, 0.0, 2.0), Vec3::X);
+        assert!(p.distance(Vec3::X * -40.0) < 1e-3 && d.distance(Vec3::X) < 1e-3);
+    }
 
     #[test]
     fn ring_is_walked_evenly_and_closes() {
