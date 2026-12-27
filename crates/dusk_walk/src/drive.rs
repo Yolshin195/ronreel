@@ -20,6 +20,7 @@ use home_walk::home::{Home, LooseItem, Reach, RonText, Spot, SteeringWheel, Togg
 use home_walk::physics::{Door, Layer};
 use home_walk::player::FLOAT;
 use home_walk::walk::{Eyes, Seated};
+use home_walk::figure::OnFloor;
 use home_walk::{Player, PlayerInput, Walker};
 
 use crate::caravan::{aboard, bar, cruise, hook, Cruise, Notice, OnTheMove, Passage};
@@ -488,12 +489,13 @@ fn hold_gates(
 fn ride(
     mut input: ResMut<PlayerInput>,
     seated: Res<Seated>,
-    player: Query<&Transform, (With<Player>, Without<Drivable>)>,
-    homes: Query<(Entity, &Transform, &Drivable), With<Awake>>,
+    mut commands: Commands,
+    player: Query<(Entity, &Transform), (With<Player>, Without<Drivable>)>,
+    homes: Query<(Entity, &Transform, &Drivable, &LinearVelocity, &AngularVelocity), With<Awake>>,
     mut eyes: Query<&mut Transform, (With<Eyes>, Without<Player>, Without<Drivable>)>,
     mut last: Local<Option<(Entity, Transform)>>,
 ) {
-    let Ok(p) = player.single() else { return };
+    let Ok((me, p)) = player.single() else { return };
     let on = match &seated.0 {
         Some((s, _)) if s.kind == SeatKind::Drive => None,
         Some((_, home)) => homes.get(*home).ok(),
@@ -508,7 +510,10 @@ fn ride(
             .min_by(|a, b| a.0.total_cmp(&b.0))
             .map(|(_, h)| h),
     };
-    let now = on.map(|(e, t, _)| (e, *t));
+    // ноги шагают по полу дома, а не вслед за дорогой
+    let floor = on.map_or(Vec3::ZERO, |(_, t, _, v, w)| v.0 + w.cross(p.translation - t.translation));
+    commands.entity(me).insert(OnFloor(floor));
+    let now = on.map(|(e, t, ..)| (e, *t));
     if let (Some((e, t)), Some((was, old))) = (now, *last)
         && e == was
     {

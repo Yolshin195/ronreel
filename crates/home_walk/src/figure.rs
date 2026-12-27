@@ -307,9 +307,13 @@ fn lying(eye_z: f32, home: Quat) -> Quat {
     Quat::from_mat3(&Mat3::from_cols(up.cross(Vec3::Y), up, Vec3::Y))
 }
 
+/// Скорость пола под персонажем: он стоит в едущем доме.
+#[derive(Component, Default, Debug, Clone, Copy)]
+pub struct OnFloor(pub Vec3);
+
 fn pose(
     time: Res<Time>,
-    mut walkers: Query<(&Walker, &LinearVelocity, &mut Acting)>,
+    mut walkers: Query<(&Walker, &LinearVelocity, &mut Acting, Option<&OnFloor>)>,
     homes: Query<&GlobalTransform, Without<Walker>>,
     mut bodies: Query<(&mut Body, &mut Transform)>,
     mut joints: Query<&mut Transform, Without<Body>>,
@@ -317,12 +321,13 @@ fn pose(
     let dt = time.delta_secs().min(0.1);
     let k = |r: f32| 1.0 - (-dt * r).exp();
     for (mut b, mut root) in &mut bodies {
-        let Ok((w, v, mut act)) = walkers.get_mut(b.owner) else { continue };
+        let Ok((w, v, mut act, floor)) = walkers.get_mut(b.owner) else { continue };
         b.t += dt;
         act.wave = (act.wave - dt).max(0.0);
         b.voice += (act.voice - b.voice) * k(14.0);
         let (talk, rate) = if act.voice > 0.05 { (1.0, 5.0) } else { (0.0, 1.6) };
         b.talk += (talk - b.talk) * k(rate);
+        let v = v.0 - floor.map_or(Vec3::ZERO, |f| f.0);
         let flat = if w.seat.is_some() { Vec2::ZERO } else { Vec2::new(v.x, v.z) };
         let speed = flat.length();
         b.speed += (speed - b.speed) * k(10.0);
