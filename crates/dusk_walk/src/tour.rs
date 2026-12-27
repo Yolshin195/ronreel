@@ -251,7 +251,7 @@ fn tour(
     mut cam: Query<&mut Camera, With<crate::view::WalkCamera>>,
     (hits, mut finger, who, names): (Collisions, ResMut<Finger>, Query<Entity, With<Player>>, Query<(Option<&Name>, Option<&ChildOf>, &GlobalTransform)>),
     (cars_at, space, mut acts, homes, mut seated, cars, vans): (Query<&GlobalTransform>, SpatialQuery, MessageWriter<Act>, Query<(Entity, &Home)>, ResMut<Seated>, Query<(&Transform, &Vehicle), Without<Player>>, Query<&Transform, (With<Traveller>, Without<Player>)>),
-    (note, specs, things, tows, driving, auto): (Res<crate::caravan::Notice>, Query<&crate::drive::Drivable>, Query<(Entity, &Transform), (With<avian3d::prelude::RigidBody>, Without<Home>, Without<home_walk::Walker>, Without<Traveller>, Without<ChildOf>)>, Query<(Entity, &home_drive::Towed)>, Res<crate::drive::Driving>, Res<crate::caravan::Cruise>),
+    (focus, note, specs, things, tows, driving, auto): (Res<home_walk::walk::Focus>, Res<crate::caravan::Notice>, Query<&crate::drive::Drivable>, Query<(Entity, &Transform), (With<avian3d::prelude::RigidBody>, Without<Home>, Without<home_walk::Walker>, Without<Traveller>, Without<ChildOf>)>, Query<(Entity, &home_drive::Towed)>, Res<crate::drive::Driving>, Res<crate::caravan::Cruise>),
 ) {
     let Ok(mut cam) = cam.single_mut() else { return };
     // между кадрами не рисуем: проверка идёт быстро и без видеокарты
@@ -330,6 +330,7 @@ fn tour(
         }
         Leg::Act => {
             if t.wait == 0 {
+                println!("E: {}", focus.label);
                 acts.write(Act);
             }
             t.wait += 1;

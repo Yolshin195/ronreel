@@ -183,7 +183,7 @@ fn name_spots(
 ) {
     let Ok(p) = player.single() else { return };
     for (s, mut spot, mut tf, mut reach) in &mut spots {
-        let Ok((_, at, d, _, h)) = homes.get(s.home) else { continue };
+        let Ok((_, at, d, def, h)) = homes.get(s.home) else { continue };
         if at.translation.distance(p.translation) > 12.0 {
             continue;
         }
@@ -193,6 +193,8 @@ fn name_spots(
         let (x, z, r) = match (pair.is_some(), s.rear) {
             (true, true) => (lo - 0.8, -1.1, 1.3),
             (true, false) => (hi + 0.8, -1.1, 1.3),
+            // дверь на той же стенке: сцепка у левого угла, чтобы E не спорила с дверью
+            (false, true) if def.0.doors.first().is_some_and(|d| (d.hinge.0 - lo).abs() < 0.5) => (lo - 0.35, -1.0, 1.7),
             (false, true) => (lo - 0.35, 0.0, 1.9),
             (false, false) => (hi + 0.35, 0.0, 1.9),
         };

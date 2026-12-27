@@ -95,6 +95,9 @@ pub struct Traveller {
     pub speed: f32,
     /// Сколько секунд простоял, пропуская кого-то на дороге.
     pub late: f32,
+    /// Сколько секунд стоит сейчас и насколько ушёл на встречную, объезжая стоящего.
+    pub wait: f32,
+    pub aside: f32,
 }
 
 /// Кто стоит или едет на дороге: попутчики перед ними притормаживают.
@@ -110,7 +113,7 @@ pub fn spawn(commands: &mut Commands, mesh: Handle<Mesh>, mat: MeshMaterial3d<Du
     };
     commands.spawn((
         Name::new("попутчик"),
-        Traveller { start, speed, late: 0.0 },
+        Traveller { start, speed, late: 0.0, wait: 0.0, aside: 0.0 },
         Mesh3d(mesh),
         mat,
         Transform::default(),
@@ -124,26 +127,69 @@ pub fn drive(w: Res<WorldTime>, road: Option<Res<Road>>, busy: Res<Obstacles>, m
     *last = w.t;
     let Some(road) = road else { return };
     for (mut v, mut t) in &mut q {
-        let (p, dir) = road.at(v.start + v.speed * (w.t - v.late), 1.55 * v.speed.signum());
-        let dir = dir * v.speed.signum();
-        // смотрит вдоль своей полосы, а не прямо: иначе в повороте ждал бы встречных
-        let near = busy.0.iter().any(|o| o.distance_squared(p) < 20.0 * 20.0);
+        let sign = v.speed.signum();
         let s = v.start + v.speed * (w.t - v.late);
-        let ahead = |k: i32| {
-            let q = road.at(s + v.speed.signum() * k as f32 * 1.5, 1.55 * v.speed.signum()).0;
-            busy.0.iter().any(|o| (*o - q).with_y(0.0).length() < 1.9 && (*o - p).dot(dir) > -1.0)
+        let lane = |aside: f32| (1.55 - 3.7 * aside) * sign;
+        let (p, dir) = road.at(s, lane(v.aside));
+        let dir = dir * sign;
+        // смотрит вдоль полосы, а не прямо: иначе в повороте ждал бы встречных
+        let near = busy.0.iter().any(|o| o.distance_squared(p) < 60.0 * 60.0);
+        let taken = |aside: f32, from: i32, to: i32| {
+            near && (from..=to).any(|k| {
+                let q = road.at(s + sign * k as f32 * 1.5, lane(aside)).0;
+                busy.0.iter().any(|o| (*o - q).with_y(0.0).length() < 1.9)
+            })
         };
-        if near && (1..=11).any(ahead) {
+        let round = v.aside > 0.0;
+        // объезжает, только если стоят давно и встречная свободна
+        let go = if round { taken(0.0, -7, 12) } else { taken(0.0, 1, 11) && v.wait > 3.0 && !taken(1.0, -1, 27) };
+        let stop = if go || round { taken(v.aside, 1, 4) } else { taken(0.0, 1, 11) };
+        if stop {
             v.late += dt;
+            v.wait += dt;
+        } else {
+            v.wait = 0.0;
         }
+        let shift = if stop { 0.0 } else { (if go { 1.0 } else { 0.0 } - v.aside).clamp(-0.5 * dt, 0.5 * dt) };
+        v.aside += shift;
+        if shift != 0.0 {
+            // перестраивается не спеша
+            v.late += dt * 0.65;
+        }
+        let turn = if dt > 0.0 { (3.7 * shift / dt / (v.speed.abs() * 0.5).max(1.0)).atan() * 0.6 } else { 0.0 };
         t.translation = p;
-        t.rotation = Quat::from_rotation_y((-dir.z).atan2(dir.x)) * Quat::from_rotation_z(dir.y.asin());
+        t.rotation = Quat::from_rotation_y((-dir.z).atan2(dir.x) + turn) * Quat::from_rotation_z(dir.y.asin());
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// У дома на полосе попутчик ждёт, а потом объезжает его и возвращается.
+    #[test]
+    fn van_goes_round_a_parked_home() {
+        let ring: Vec<Vec3> = (0..90).map(|i| Quat::from_rotation_y(i as f32 * 4f32.to_radians()) * Vec3::X * 90.0).collect();
+        let road = Road::new(&ring);
+        for speed in [9.0, -7.0f32] {
+            let home = |k: f32| road.at(80.0 + k, 1.55 * speed.signum()).0;
+            let parked: Vec<Vec3> = [-3.5, 0.0, 3.5].map(home).to_vec();
+            let mut app = App::new();
+            app.insert_resource(WorldTime { t: 0.0, ..default() }).insert_resource(road.clone()).insert_resource(Obstacles(parked.clone())).add_systems(Update, drive);
+            let van = app.world_mut().spawn((Traveller { start: if speed > 0.0 { 20.0 } else { 140.0 }, speed, late: 0.0, wait: 0.0, aside: 0.0 }, Transform::default())).id();
+            let (mut close, mut end) = (f32::MAX, Vec3::ZERO);
+            for _ in 0..60 * 30 {
+                app.world_mut().resource_mut::<WorldTime>().t += 1.0 / 60.0;
+                app.update();
+                end = app.world().get::<Transform>(van).unwrap().translation;
+                close = parked.iter().map(|p| p.distance(end)).fold(close, f32::min);
+            }
+            let v = app.world().get::<Traveller>(van).unwrap();
+            println!("объехал в {close:.1} м, стоял и ехал тише {:.1} с", v.late);
+            assert!(close > 2.9, "задел дом: {close}");
+            assert!(v.aside == 0.0 && v.late > 3.0 && v.late < 12.0, "не объехал: {v:?}");
+        }
+    }
 
     #[test]
     fn lane_takes_over_where_it_is_closer() {
