@@ -35,7 +35,7 @@ fn haze(s: Dusk, p: vec3<f32>, eye: vec3<f32>, k: f32) -> vec4<f32> {
     let dist = length(v);
     let low = min(exp(-(p.y - s.a.z) / 38.0), 1.15);
     let dens = 0.55 + low * s.a.y;
-    let f = (1.0 - exp(-max(dist - 60.0, 0.0) / s.a.x * dens)) * 0.97 * k;
+    let f = (1.0 - exp(-max(dist - 60.0 * (1.0 - s.haze0.a), 0.0) / s.a.x * dens)) * 0.97 * k;
     let q = max(dot(v / max(dist, 1e-3), s.sun.xyz), 0.0);
     var c = mix(s.haze0.rgb, s.haze1.rgb, pow(q, 9.0));
     c = mix(c, s.haze2.rgb, pow(q, 70.0) * 0.75);

@@ -63,7 +63,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     var k = 1.0;
 
     if kind > 3.5 && kind < 4.5 {
-        out.color = vec4(cloud(normalize(in.world_normal)), 1.0);
+        out.color = vec4(mix(cloud(normalize(in.world_normal)), sky_color(dusk, normalize(p - eye)), dusk.a.w), 1.0);
         return out;
     }
     if kind > 1.5 && kind < 2.5 {

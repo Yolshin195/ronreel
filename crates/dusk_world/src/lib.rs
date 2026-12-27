@@ -91,6 +91,26 @@ impl DuskAssets {
         self.pieces.get(name).cloned().unwrap_or_default()
     }
 
+    /// Вид мира, с которым он загружен.
+    pub fn style(&self) -> &Style {
+        &self.style
+    }
+
+    /// Перекрасить небо и дымку: для мест со своим светом. Обратно — тем же
+    /// вызовом со [`DuskAssets::style`] и нулём. `fade` — насколько облака
+    /// растворились в небе, а дымка подступила ближе.
+    pub fn restyle(&self, style: &Style, fade: f32, materials: &mut Assets<DuskMaterial>, skies: &mut Assets<SkyMaterial>) {
+        let mut u = DuskUniform::new(style);
+        u.a.w = fade;
+        u.haze0.w = fade * 0.75;
+        if let Some(mut m) = materials.get_mut(&self.material) {
+            m.extension.dusk = u;
+        }
+        if let Some(mut m) = skies.get_mut(&self.sky) {
+            m.dusk = u;
+        }
+    }
+
     /// Столб дыма: ширина и высота — масштаб сущности.
     pub fn smoke(&self, meshes: &mut Assets<Mesh>) -> impl Bundle + use<> {
         (Name::new("дым"), Mesh3d(meshes.add(particle_mesh(22, 1))), MeshMaterial3d(self.particles[0].clone()), NotShadowCaster, NoFrustumCulling)

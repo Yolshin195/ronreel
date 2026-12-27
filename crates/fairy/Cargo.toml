@@ -1,0 +1,12 @@
+[package]
+name = "fairy"
+version.workspace = true
+edition.workspace = true
+description = "Сказочный лес с улочкой: всё, от коры до черепицы, собирается кодом при запуске"
+
+[dependencies]
+dusk_world = { path = "../dusk_world" }
+dusk_walk = { path = "../dusk_walk" }
+home_walk = { path = "../home_walk" }
+avian3d = "0.8"
+bevy = { version = "0.20.1", default-features = false, features = ["3d_bevy_render"] }

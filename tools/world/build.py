@@ -91,7 +91,7 @@ def rim():
     return [c for c in out if len(c)>1]
 def starts():
     a,b,c=[H_ for H_ in(STATION,TOWN,CAMP)]; hx,hy,hr=camp.HERO
-    L=[('glade','Поляна',.55,-2.1,g1(.55,-2.1)+.05,-20),('town','Городок',44,268,None,-25),('station','Заправка',94,133,None,-60),('camp','Стоянка',2,199,None,-80),('road','Дорога у поляны',-13,-27,None,10)]
+    L=[('glade','Поляна',.55,-2.1,g1(.55,-2.1)+.05,-20),('town','Городок',44,268,None,-25),('station','Заправка',94,133,None,-60),('camp','Стоянка',2,199,None,-80),('road','Дорога у поляны',-13,-27,None,10),('forest','Сказочный лес',158,56,-41.7,-38)]
     return [(k,n,x,y,h1(x,y)+.05 if z is None else z,r) for k,n,x,y,z,r in L]
 def walk_ron(keys):
     P=lambda x,y,z:f'({r3(x)}, {r3(z)}, {r3(-y)})'
