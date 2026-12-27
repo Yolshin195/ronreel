@@ -122,6 +122,9 @@ pub fn spawn(commands: &mut Commands, mesh: Handle<Mesh>, mat: MeshMaterial3d<Du
     ));
 }
 
+/// Сколько попутчик ждёт, прежде чем сдать назад, с.
+const YIELD: f32 = 8.0;
+
 pub fn drive(w: Res<WorldTime>, road: Option<Res<Road>>, busy: Res<Obstacles>, mut last: Local<f32>, mut q: Query<(&mut Traveller, &mut Transform)>) {
     let dt = (w.t - *last).clamp(0.0, 0.2);
     *last = w.t;
@@ -144,9 +147,18 @@ pub fn drive(w: Res<WorldTime>, road: Option<Res<Road>>, busy: Res<Obstacles>, m
         // объезжает, только если стоят давно и встречная свободна
         let go = if round { taken(0.0, -7, 12) } else { taken(0.0, 1, 11) && v.wait > 3.0 && !taken(1.0, -1, 27) };
         let stop = if go || round { taken(v.aside, 1, 4) } else { taken(0.0, 1, 11) };
+        // в узком месте кто-то должен уступить: сдаёт назад и пробует снова
+        let back = v.wait > YIELD;
+        let stop = stop || back;
         if stop {
             v.late += dt;
             v.wait += dt;
+            if back && !taken(v.aside, -5, -1) {
+                v.late += dt * 0.3;
+            }
+            if v.wait > YIELD + 4.0 {
+                v.wait = 0.0;
+            }
         } else {
             v.wait = 0.0;
         }
@@ -189,6 +201,24 @@ mod tests {
             assert!(close > 2.9, "задел дом: {close}");
             assert!(v.aside == 0.0 && v.late > 3.0 && v.late < 12.0, "не объехал: {v:?}");
         }
+    }
+
+    /// Дорога занята целиком: попутчик уступает и отъезжает.
+    #[test]
+    fn van_backs_off_when_there_is_no_way() {
+        let ring: Vec<Vec3> = (0..90).map(|i| Quat::from_rotation_y(i as f32 * 4f32.to_radians()) * Vec3::X * 90.0).collect();
+        let road = Road::new(&ring);
+        let wall: Vec<Vec3> = [-2.2, 0.0, 1.5].map(|side| road.at(80.0, side).0).to_vec();
+        let mut app = App::new();
+        app.insert_resource(WorldTime { t: 0.0, ..default() }).insert_resource(road).insert_resource(Obstacles(wall.clone())).add_systems(Update, drive);
+        let van = app.world_mut().spawn((Traveller { start: 40.0, speed: 8.0, late: 0.0, wait: 0.0, aside: 0.0 }, Transform::default())).id();
+        let mut far = vec![];
+        for _ in 0..60 * 14 {
+            app.world_mut().resource_mut::<WorldTime>().t += 1.0 / 60.0;
+            app.update();
+            far.push(app.world().get::<Transform>(van).unwrap().translation.distance(wall[2]));
+        }
+        assert!(far.iter().all(|d| *d > 12.0) && far[60 * 14 - 1] > far[60 * 9] + 1.0, "{} {}", far[60 * 9], far[60 * 14 - 1]);
     }
 
     #[test]

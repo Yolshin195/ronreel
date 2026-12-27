@@ -11,14 +11,14 @@
 use avian3d::prelude::*;
 use bevy::prelude::*;
 use home_drive::hitch::{couple, uncouple, BALL};
-use home_drive::{Coupled, DriveInput, Driver, Tow, Towed, Vehicle, VehicleSpec, WinchGaveUp};
+use home_drive::{steer_limit, Coupled, DriveInput, Driver, Tow, Towed, Vehicle, VehicleSpec, WinchGaveUp};
 use home_walk::data::HomeDef;
 use home_walk::home::{v, Home, Pressed, Reach, Spot};
 use home_walk::physics::{Door, Layer};
 use home_walk::{Player, PlayerInput};
 use dusk_world::road::{Road, Traveller};
 
-use crate::drive::{hands, Awake, Drivable, Driving, Gate, GateKind};
+use crate::drive::{Awake, Drivable, Driving, Gate, GateKind};
 use crate::parts::Parts;
 
 /// От кузова до шара, метры. Между домами — вдвое больше.
@@ -337,9 +337,10 @@ pub fn cruise(
     state: Res<Driving>,
     input: Res<PlayerInput>,
     road: Option<Res<Road>>,
-    vans: Query<&Transform, With<Traveller>>,
+    vans: Query<(&Transform, &Traveller)>,
     player: Query<&Transform, With<Player>>,
     mut cars: Query<(&Transform, &Vehicle, &mut DriveInput)>,
+    towed: Query<&Towed>,
 ) {
     let (Some(car), Some(road)) = (auto.car, road) else { return };
     let mine = state.car == Some(car);
@@ -366,20 +367,28 @@ pub fn cruise(
     let local = at.compute_affine().inverse().transform_point3(goal.with_y(at.translation.y));
     // попутчик на нашей полосе; встречный в повороте не помеха: он тоже ждал бы нас
     let ours: Vec<Vec3> = (4..19).step_by(2).map(|k| lane(&road, s + auto.sign * k as f32, auto.sign)).collect();
-    let stop = vans.iter().any(|t| ours.iter().any(|p| (*p - t.translation).with_y(0.0).length() < 1.7));
+    let stop = vans.iter().any(|(t, _)| ours.iter().any(|p| (*p - t.translation).with_y(0.0).length() < 1.7));
     // к повороту притормаживает заранее: караван шире и тяжелее одного дома
     let top = (0..=10)
         .map(|i| {
             let k = i as f32 * 3.5;
             let turn = bend(&road, s + auto.sign * k).abs();
-            let side = 1.5 - 0.8 * tight(turn);
+            let side = 1.25 - 0.55 * tight(turn);
             (side * 18.0 / turn.max(1e-3) + 2.0 * 0.9 * (k - 3.0).max(0.0)).sqrt()
         })
         .fold(CALM, f32::min);
     if std::env::var("WALK_TRACE").is_ok() {
+        for (t, v) in vans.iter().filter(|(t, _)| t.translation.distance(at.translation) < 40.0) {
+            let q = at.compute_affine().inverse().transform_point3(t.translation);
+            println!("фургон {q:.1} {v:?}");
+        }
         println!("сам: {:.1} скорость {:.1} цель {local:.1} попутчик {stop} газ {:.2} ручник {} {:?}", at.translation, v.speed, d.gas, d.handbrake, v.grounded());
     }
-    let steer = hands(local, v.speed, stop, top).x;
+    // колёса ставит ровно на дугу, которая приведёт к цели
+    let rear = Vec3::X * (v.spec.steer_axle() - v.spec.wheelbase());
+    let p = (local - rear).with_y(0.0);
+    let arc = (2.0 * v.spec.wheelbase() * p.z / p.length_squared().max(1.0)).atan();
+    let steer = (arc / steer_limit(&v.spec, v.speed, towed.iter().any(|t| t.by == car))).clamp(-1.0, 1.0);
     // пропускает на горке — держит ручник, а не катится
     if stop {
         let still = v.speed.abs() < 0.6;

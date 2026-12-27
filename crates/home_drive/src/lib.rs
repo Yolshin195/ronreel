@@ -174,6 +174,19 @@ fn toward(from: f32, to: f32, rate: f32, dt: f32) -> f32 {
     from + (to - from).clamp(-rate * dt, rate * dt)
 }
 
+/// Насколько сейчас дадут повернуть руль, рад: на скорости меньше, с прицепом
+/// ([`Towed`]) ещё меньше.
+pub fn steer_limit(s: &VehicleSpec, speed: f32, pulling: bool) -> f32 {
+    let side = s.steering.max_side_accel * if pulling { 0.7 } else { 1.0 };
+    let calm = (s.wheelbase().max(0.5) * side / (speed * speed).max(0.5)).atan();
+    let max = s.steering.max_angle.to_radians().min(calm);
+    if !pulling {
+        return max;
+    }
+    let (run, crawl) = hitch::TOW_STEER;
+    max.min(crawl + (run - crawl) * ((speed.abs() - 2.5) / 2.0).clamp(0.0, 1.0))
+}
+
 /// Подвеска, мотор, тормоза и шины. Идёт с шагом физики.
 #[allow(clippy::type_complexity)]
 fn drive(
@@ -264,17 +277,7 @@ fn drive(
         let push = v.throttle * s.engine.force * (1.0 - (speed * v.throttle.signum() / limit).max(0.0)).clamp(0.0, 1.0).sqrt();
 
         // --- руль: чем быстрее едем, тем меньше угол, чтобы дом не ложился в поворот
-        let base = s.wheelbase().max(0.5);
-        let side = s.steering.max_side_accel * if pulling { 0.7 } else { 1.0 };
-        let calm = (base * side / (speed * speed).max(0.5)).atan();
-        let max = match follow {
-            Some(_) => s.steering.max_angle.to_radians(),
-            None if pulling => s.steering.max_angle.to_radians().min(calm).min({
-                let (run, crawl) = hitch::TOW_STEER;
-                crawl + (run - crawl) * ((speed.abs() - 2.5) / 2.0).clamp(0.0, 1.0)
-            }),
-            None => s.steering.max_angle.to_radians().min(calm),
-        };
+        let max = if follow.is_some() { s.steering.max_angle.to_radians() } else { steer_limit(&s, speed, pulling) };
         let rate = s.steering.speed * s.steering.max_angle.to_radians() * if follow.is_some() { 3.0 } else { 1.0 };
         let turn = follow.unwrap_or(input.steer.clamp(-1.0, 1.0) * max).clamp(-max, max);
         v.angle = toward(v.angle, turn, rate, dt).clamp(-max.max(v.angle.abs() - rate * dt), max.max(v.angle.abs() - rate * dt));
