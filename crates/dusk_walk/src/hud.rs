@@ -2,9 +2,10 @@
 //! название места, подсказка про клавиши карты.
 
 use bevy::prelude::*;
-use home_drive::Vehicle;
+use home_drive::{Towed, Vehicle};
 use home_walk::Player;
 
+use crate::caravan::{Cruise, Notice};
 use crate::drive::Driving;
 use crate::view::View;
 use crate::{Walk, WalkReady};
@@ -71,14 +72,14 @@ fn show(
     player: Query<&Transform, With<Player>>,
     time: Res<Time>,
     mut every: Local<f32>,
-    (driving, cars): (Res<Driving>, Query<&Vehicle>),
+    (driving, cars, tows, auto, say): (Res<Driving>, Query<&Vehicle>, Query<(Entity, &Towed)>, Res<Cruise>, Res<Notice>),
     mut line: Query<(&mut Text, &mut Visibility), With<Line>>,
 ) {
     *every -= time.delta_secs();
     let (Ok((mut text, mut shown)), Ok(p), Some(w)) = (line.single_mut(), player.single(), walk) else { return };
     // на кадре заставки надписей нет: его удобно снять с экрана
     shown.set_if_neq(if view.quiet || view.photo == 1.0 && ready.0 { Visibility::Hidden } else { Visibility::Inherited });
-    if *every > 0.0 || !ready.0 {
+    if (*every > 0.0 && !say.is_changed()) || !ready.0 {
         return;
     }
     *every = 0.25;
@@ -91,19 +92,27 @@ fn show(
         .filter(|(_, d)| *d < 70.0)
         .map(|(s, _)| s.1.as_str())
         .unwrap_or("Долина");
+    let note = if say.text.is_empty() { String::new() } else { format!("{}\n", say.text) };
     let edge = w.0.near_edge(p.translation, 9.0);
     let list: Vec<_> = w.0.starts.iter().enumerate().map(|(i, s)| format!("{} {}", i + 1, s.1.to_lowercase())).collect();
     if let Some(v) = driving.car.and_then(|c| cars.get(c).ok()) {
         text.0 = format!(
-            "{place}\n{:.0} кадров/с, физика {:.1} мс\n{:.0} км/ч\nW — газ, S — тормоз и назад, A D — руль, Пробел — ручник\nV — из кабины или сзади, T — вернуть на дорогу, E — встать",
+            "{note}{place}\n{:.0} кадров/с, физика {:.1} мс\n{:.0} км/ч{}\nW — газ, S — тормоз и назад, A D — руль, Пробел — ручник\nV — из кабины или сзади, T — вернуть на дорогу, E — встать\nC — {}, G — {}",
             1000.0 / s.frame.max(0.01),
             s.physics,
             v.speed.abs() * 3.6,
+            if auto.car.is_some() { ", дом едет сам" } else { "" },
+            if tows.iter().any(|(_, t)| Some(t.by) == driving.car) { "расцепить дома" } else { "сцепить с домом рядом" },
+            if auto.car.is_some() { "вести самому" } else { "дом едет сам" },
         );
         return;
     }
+    if driving.wheel.is_some() {
+        text.0 = format!("{note}{place}\nРулит передний дом, здесь руль отключён\nC — расцепить дома, E — встать");
+        return;
+    }
     text.0 = format!(
-        "{place}\n{:.0} кадров/с, физика {:.1} мс\nV — вид, F — облёт{}, H — спрятать надписи\n0 — кадр заставки, {}{}",
+        "{note}{place}\n{:.0} кадров/с, физика {:.1} мс\nV — вид, F — облёт{}, H — спрятать надписи\n0 — кадр заставки, {}{}",
         1000.0 / s.frame.max(0.01),
         s.physics,
         if view.fly { " (выйти)" } else { "" },

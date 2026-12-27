@@ -3,9 +3,11 @@
 //! и постройки ([`solid`]), камера ([`view`]), строка состояния ([`hud`]) и
 //! мелочи стоящих на карте домов ([`homes`]).
 
+pub mod caravan;
 pub mod drive;
 pub mod homes;
 pub mod hud;
+pub mod parts;
 pub mod solid;
 pub mod tour;
 pub mod view;
@@ -95,7 +97,7 @@ impl Plugin for DuskWalkPlugin {
                 c.insert_resource(Source(s.load(format!("{root}/dusk.walk.ron")), start.clone()));
             })
             .add_systems(Update, (wait_for_ground, read_def.run_if(not(resource_exists::<Walk>)), go_to, keep_on_map).chain())
-            .add_plugins((FigurePlugin, homes::MapHomesPlugin, drive::DrivePlugin, solid::SolidPlugin, view::ViewPlugin, hud::StatePlugin, tour::TourPlugin));
+            .add_plugins((FigurePlugin, homes::MapHomesPlugin, drive::DrivePlugin, caravan::CaravanPlugin, solid::SolidPlugin, view::ViewPlugin, hud::StatePlugin, tour::TourPlugin));
     }
 }
 

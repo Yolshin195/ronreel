@@ -113,6 +113,17 @@ impl VehicleSpec {
         Ok(())
     }
 
+    /// Где передняя, поворотная ось.
+    pub fn steer_axle(&self) -> f32 {
+        let (n, x) = self.wheels.iter().filter(|w| w.steer).fold((0, 0.0), |(n, x), w| (n + 1, x + w.at.x));
+        x / n.max(1) as f32
+    }
+
+    /// Нос и корма кузова вдоль X.
+    pub fn ends(&self) -> (f32, f32) {
+        self.body.iter().fold((f32::MAX, f32::MIN), |(lo, hi), (c, s)| (lo.min(c.x - s.x * 0.5), hi.max(c.x + s.x * 0.5)))
+    }
+
     /// Расстояние между осями.
     pub fn wheelbase(&self) -> f32 {
         let x = self.wheels.iter().map(|w| w.at.x);

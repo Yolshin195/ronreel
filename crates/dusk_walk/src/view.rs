@@ -147,7 +147,7 @@ fn place_camera(
     hero: Query<(Entity, Has<FirstPerson>), With<Player>>,
     mut cam: Query<(&mut Transform, &mut Projection), With<WalkCamera>>,
     mut view: ResMut<View>,
-    (driving, cars): (Res<Driving>, Query<(&Transform, &Vehicle), (Without<WalkCamera>, Without<Eyes>, Without<Player>)>),
+    (driving, cars, tows): (Res<Driving>, Query<(&Transform, &Vehicle), (Without<WalkCamera>, Without<Eyes>, Without<Player>)>, Query<&home_drive::Towed>),
 ) {
     let (Ok((mut t, mut proj)), Ok(eyes)) = (cam.single_mut(), eyes.single()) else { return };
     let dt = time.delta_secs();
@@ -162,7 +162,9 @@ fn place_camera(
         own = !view.third;
         if view.third {
             // сзади: камера догоняет дом мягко, чужие стены и деревья её не закрывают
-            let k = view.back / 3.4;
+            // караван длиннее: камера дальше
+            let long = tows.iter().any(|t| Some(t.by) == driving.car);
+            let k = view.back / 3.4 * if long { 1.55 } else { 1.0 };
             let (mut goal, look) = chase_view(v, at, driving.look.x);
             goal = look + (goal - look) * k + Vec3::Y * driving.look.y * -6.0;
             let eye = match view.chase {

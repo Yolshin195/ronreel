@@ -44,7 +44,13 @@ pub enum Spot {
     Seat(SeatDef),
     Door(Entity),
     Toggle(Entity),
+    /// Кнопка с этой подписью: нажатие приходит как [`Pressed`]. Без подписи её нет.
+    Button(String),
 }
+
+/// У этой кнопки ([`Spot::Button`]) нажали E.
+#[derive(Message, Debug, Clone, Copy)]
+pub struct Pressed(pub Entity);
 
 #[derive(Component)]
 pub struct Reach(pub f32);

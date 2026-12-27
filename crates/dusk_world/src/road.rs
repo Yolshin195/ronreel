@@ -126,12 +126,14 @@ pub fn drive(w: Res<WorldTime>, road: Option<Res<Road>>, busy: Res<Obstacles>, m
     for (mut v, mut t) in &mut q {
         let (p, dir) = road.at(v.start + v.speed * (w.t - v.late), 1.55 * v.speed.signum());
         let dir = dir * v.speed.signum();
-        let ahead = |o: &Vec3| {
-            let d = *o - p;
-            let far = d.dot(dir);
-            far > 0.0 && far < 17.0 && d.cross(dir).length() < 1.9
+        // смотрит вдоль своей полосы, а не прямо: иначе в повороте ждал бы встречных
+        let near = busy.0.iter().any(|o| o.distance_squared(p) < 20.0 * 20.0);
+        let s = v.start + v.speed * (w.t - v.late);
+        let ahead = |k: i32| {
+            let q = road.at(s + v.speed.signum() * k as f32 * 1.5, 1.55 * v.speed.signum()).0;
+            busy.0.iter().any(|o| (*o - q).with_y(0.0).length() < 1.9 && (*o - p).dot(dir) > -1.0)
         };
-        if busy.0.iter().any(ahead) {
+        if near && (1..=11).any(ahead) {
             v.late += dt;
         }
         t.translation = p;

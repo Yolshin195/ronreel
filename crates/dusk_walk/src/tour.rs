@@ -5,6 +5,11 @@
 //! `+имя` — кадр на ходу, `e` — действие (сесть, открыть), `^поворот,наклон` —
 //! взгляд, `*x,y,z,поворот,наклон` — смотреть со стороны (`*` — вернуться),
 //! `#r` — нажать клавишу, `~5` — подождать столько секунд,
+//! `<x,z` и `>x,z` — идти к точке в координатах
+//! переднего и заднего дома каравана, даже на ходу, `$x,y,z,поворот,наклон` —
+//! камера едет рядом с домом под рулём или передним (`$` — вернуться),
+//! `[дом,x,z,поворот` — переставить стоящий дом (только для проверок),
+//! `]передний,задний` — сразу сцепить два стоящих друг за другом дома,
 //! `=файл` — ждать новых точек в файле (для проверки вместе с MCP).
 
 use avian3d::prelude::{Collisions, RigidBodyDisabled, SpatialQuery, SpatialQueryFilter};
@@ -33,6 +38,14 @@ pub enum Leg {
     Out,
     /// Идти к точке в координатах первого дома: наружу через дверь, где бы он ни стоял.
     Near(Vec2),
+    /// Идти по каравану: задний ли дом и точка в его координатах.
+    Aboard(bool, Vec2),
+    /// Переставить дом: имя, x, z, поворот в градусах.
+    Place(String, f32, f32, f32),
+    /// Поставить сцепки двум домам и сцепить.
+    Join(String, String),
+    /// Камера едет с передним домом.
+    Follow(Option<[f32; 5]>),
     /// Сменить вид, как клавишей V.
     View,
     Stride(String),
@@ -72,6 +85,25 @@ pub fn parse(s: &str) -> Vec<Leg> {
             if let Some(k) = p.strip_prefix('%') {
                 let (a, b) = k.split_once(',')?;
                 return Some(Leg::Drive(Vec2::new(a.trim().parse().ok()?, b.trim().parse().ok()?)));
+            }
+            for (c, rear) in [('<', false), ('>', true)] {
+                if let Some(k) = p.strip_prefix(c) {
+                    let (a, b) = k.split_once(',')?;
+                    return Some(Leg::Aboard(rear, Vec2::new(a.trim().parse().ok()?, b.trim().parse().ok()?)));
+                }
+            }
+            if let Some((a, b)) = p.strip_prefix(']').and_then(|k| k.split_once(',')) {
+                return Some(Leg::Join(a.trim().into(), b.trim().into()));
+            }
+            if let Some(k) = p.strip_prefix('[') {
+                let (name, rest) = k.split_once(',')?;
+                let v: Vec<f32> = rest.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+                let [x, z, yaw] = v.try_into().ok()?;
+                return Some(Leg::Place(name.trim().into(), x, z, yaw));
+            }
+            if let Some(k) = p.strip_prefix('$') {
+                let v: Vec<f32> = k.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+                return Some(Leg::Follow(v.try_into().ok()));
             }
             if let Some(k) = p.strip_prefix('&') {
                 let (a, b) = k.split_once(',')?;
@@ -114,6 +146,10 @@ struct Tour {
     top: f32,
     /// `WALK_TRACE=1` — писать каждый кадр езды.
     trace: bool,
+    /// Камера, которая едет с домом.
+    follow: Option<[f32; 5]>,
+    /// Последнее сообщение на экране.
+    said: String,
 }
 
 pub struct TourPlugin;
@@ -133,6 +169,8 @@ impl Plugin for TourPlugin {
             tilt: 0.0,
             top: 0.0,
             trace: std::env::var("WALK_TRACE").is_ok(),
+            follow: None,
+            said: String::new(),
         })
         .init_resource::<Finger>()
         .add_systems(PreUpdate, press.after(bevy::input::InputSystems))
@@ -212,8 +250,8 @@ fn tour(
     mut exit: MessageWriter<AppExit>,
     mut cam: Query<&mut Camera, With<crate::view::WalkCamera>>,
     (hits, mut finger, who, names): (Collisions, ResMut<Finger>, Query<Entity, With<Player>>, Query<(Option<&Name>, Option<&ChildOf>, &GlobalTransform)>),
-    (cars_at, space): (Query<&GlobalTransform>, SpatialQuery),
-    (mut acts, homes, mut seated, cars, vans): (MessageWriter<Act>, Query<(Entity, &Home)>, ResMut<Seated>, Query<(&Transform, &Vehicle), Without<Player>>, Query<&Transform, (With<Traveller>, Without<Player>)>),
+    (cars_at, space, mut acts, homes, mut seated, cars, vans): (Query<&GlobalTransform>, SpatialQuery, MessageWriter<Act>, Query<(Entity, &Home)>, ResMut<Seated>, Query<(&Transform, &Vehicle), Without<Player>>, Query<&Transform, (With<Traveller>, Without<Player>)>),
+    (note, specs, things, tows, driving, auto): (Res<crate::caravan::Notice>, Query<&crate::drive::Drivable>, Query<(Entity, &Transform), (With<avian3d::prelude::RigidBody>, Without<Home>, Without<home_walk::Walker>, Without<Traveller>, Without<ChildOf>)>, Query<(Entity, &home_drive::Towed)>, Res<crate::drive::Driving>, Res<crate::caravan::Cruise>),
 ) {
     let Ok(mut cam) = cam.single_mut() else { return };
     // между кадрами не рисуем: проверка идёт быстро и без видеокарты
@@ -221,6 +259,17 @@ fn tour(
         cam.is_active = false;
     }
     let (true, Some(walk), Ok(p)) = (ready.0, walk, player.single()) else { return };
+    if note.text != t.said {
+        t.said = note.text.clone();
+        println!("на экране: {}", note.text);
+    }
+    let front = tows.iter().next().map(|(_, t)| t.by).or(driving.car).or(auto.car);
+    if let (Some([x, y, z, yaw, pitch]), Some(at)) = (t.follow, front.and_then(|e| cars.get(e).ok())) {
+        let turn = at.0.rotation.to_euler(EulerRot::YXZ).0;
+        view.fly = true;
+        view.at = at.0.transform_point(Vec3::new(x, y, z));
+        view.gaze = Some((yaw.to_radians() + turn, pitch.to_radians()));
+    }
     let Some(leg) = t.legs.get(t.next).cloned() else {
         t.wait += 1;
         if t.wait == 10 {
@@ -296,6 +345,66 @@ fn tour(
             }
             true
         }
+        Leg::Follow(v) => {
+            t.follow = *v;
+            if v.is_none() {
+                (view.fly, view.gaze) = (false, None);
+            }
+            true
+        }
+        Leg::Aboard(rear, goal) => {
+            let Some((e, tow)) = tows.iter().next() else { return };
+            let Ok((at, _)) = cars.get(if *rear { e } else { tow.by }) else { return };
+            let q = at.compute_affine().inverse().transform_point3(p.translation - Vec3::Y * home_walk::player::FLOAT);
+            let d = *goal - Vec2::new(q.x, q.z);
+            t.time += time.delta_secs();
+            if d.length() < t.best - 0.15 {
+                t.best = d.length();
+                t.time = 0.0;
+            }
+            let w = at.rotation * Vec3::new(d.x, 0.0, d.y);
+            input.yaw = (-w.x).atan2(-w.z);
+            input.walk = Vec2::Y * (d.length() * 1.6).clamp(0.25, 1.0);
+            let there = d.length() < 0.22;
+            if there || t.time > 4.0 {
+                println!("{} {} дома к {goal}: в его координатах {q:.2}, скорость {:.1} м/с", if there { "дошёл внутри" } else { "застрял внутри" }, if *rear { "заднего" } else { "переднего" }, cars.get(tow.by).map_or(0.0, |c| c.1.speed));
+                t.failed += !there as u32;
+            }
+            there || t.time > 4.0
+        }
+        Leg::Join(a, b) => {
+            let find = |n: &String| homes.iter().find(|(_, h)| h.0.name == *n).map(|h| h.0);
+            let (Some(a), Some(b)) = (find(a), find(b)) else { return };
+            let both = crate::caravan::Hitches { front: true, rear: true };
+            let (Ok(fa), Ok(fb)) = (specs.get(a), specs.get(b)) else { return };
+            let of = |e: Entity| cars_at.get(e).unwrap().compute_transform();
+            commands.entity(a).insert(both);
+            commands.entity(b).insert(both);
+            home_drive::hitch::couple(&mut commands, (a, &of(a), crate::caravan::hook(&fa.0)), (b, &of(b), crate::caravan::bar(&fb.0)));
+            true
+        }
+        Leg::Place(name, x, z, yaw) => {
+            let Some((home, _)) = homes.iter().find(|(_, h)| h.0.name == *name) else { return };
+            let old = cars_at.get(home).unwrap().compute_transform();
+            let top = Vec3::new(*x, p.translation.y + 30.0, *z);
+            let Some(hit) = space.cast_ray(top, Dir3::NEG_Y, 80.0, true, &SpatialQueryFilter::from_mask([Layer::World])) else {
+                println!("под домом «{name}» нет земли");
+                t.next += 1;
+                t.failed += 1;
+                return;
+            };
+            let new = Transform::from_xyz(*x, top.y - hit.distance + 0.03, *z).with_rotation(Quat::from_rotation_y(yaw.to_radians()));
+            let (back, to) = (old.compute_affine().inverse(), new);
+            commands.entity(home).insert(new);
+            // двери и вещи стоят в мире сами по себе
+            for (e, at) in &things {
+                let q = back.transform_point3(at.translation);
+                if q.abs().cmplt(Vec3::new(5.0, 4.5, 2.6)).all() {
+                    commands.entity(e).insert(Transform::from_translation(to.transform_point(q)).with_rotation(to.rotation * old.rotation.inverse() * at.rotation));
+                }
+            }
+            true
+        }
         Leg::Key(c) => {
             finger.0 = key(*c);
             true
@@ -307,7 +416,7 @@ fn tour(
         Leg::Shot(name) => {
             // машина тем временем стоит на ручнике
             input.walk = Vec2::ZERO;
-            input.jump = seated.0.is_some();
+            input.jump = seated.0.is_some() && auto.car.is_none();
             cam.is_active = true;
             t.wait += 1;
             if t.wait == 12 {
@@ -363,7 +472,7 @@ fn tour(
                 seated.0 = Some((seat, home));
                 return;
             }
-            let Some((at, car)) = cars.iter().next() else { return };
+            let Some((at, car)) = seated.0.as_ref().and_then(|s| cars.get(s.1).ok()) else { return };
             let local = at.compute_affine().inverse().transform_point3(Vec3::new(goal.x, at.translation.y, goal.y));
             let d = Vec2::new(local.x, local.z);
             t.time += time.delta_secs();
@@ -450,7 +559,7 @@ fn tour(
         t.wait = 0;
         t.time = 0.0;
         t.best = f32::MAX;
-        if matches!(leg, Leg::To(_) | Leg::Stride(_)) || (matches!(leg, Leg::Drive(_)) && !matches!(t.legs.get(t.next), Some(Leg::Drive(_)))) {
+        if matches!(leg, Leg::To(_) | Leg::Stride(_) | Leg::Aboard(..)) || (matches!(leg, Leg::Drive(_)) && !matches!(t.legs.get(t.next), Some(Leg::Drive(_)))) {
             input.walk = Vec2::ZERO;
             input.run = false;
         }

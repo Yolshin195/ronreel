@@ -49,6 +49,7 @@ impl Plugin for WalkPlugin {
             .init_resource::<Held>()
             .init_resource::<Fingers>()
             .add_message::<Act>()
+            .add_message::<Pressed>()
             .add_systems(
                 Update,
                 (spawn_hero, read_keys, read_touches, find_focus, act, carry, turn_wheel, move_eyes).chain(),
@@ -201,6 +202,8 @@ fn find_focus(
                     .get(*t)
                     .map(|t| if t.open { t.def.label_close.clone() } else { t.def.label_open.clone() })
                     .unwrap_or_default(),
+                Spot::Button(label) if label.is_empty() => continue,
+                Spot::Button(label) => label.clone(),
             };
             best = Some((score, e, label));
         }
@@ -213,7 +216,7 @@ fn find_focus(
 
 #[allow(clippy::too_many_arguments)]
 fn act(
-    mut acts: MessageReader<Act>,
+    (mut acts, mut pressed): (MessageReader<Act>, MessageWriter<Pressed>),
     mut commands: Commands,
     focus: Res<Focus>,
     mut seated: ResMut<Seated>,
@@ -260,6 +263,9 @@ fn act(
             if let Ok(mut t) = toggles.get_mut(*t) {
                 t.open = !t.open;
             }
+        }
+        Spot::Button(_) => {
+            pressed.write(Pressed(e));
         }
         Spot::Seat(s) => {
             let yaw = homes.get(home.parent()).map(|h| h.rotation().to_euler(EulerRot::YXZ).0).unwrap_or(0.0);

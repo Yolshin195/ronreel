@@ -222,7 +222,7 @@ impl Scene<'_, '_> {
             Spot::Toggle(t) => {
                 commands.entity(*t).entry::<Toggle>().and_modify(|mut t| t.open = !t.open);
             }
-            Spot::Seat(_) => {}
+            Spot::Seat(_) | Spot::Button(_) => {}
         }
     }
 
@@ -312,7 +312,7 @@ impl Scene<'_, '_> {
                 format!("{}: {what}", if d.open { "закрыть дверь" } else { "открыть дверь" })
             }),
             Spot::Toggle(t) => self.toggles.get(*t).ok().map(|t| if t.open { t.def.label_close.to_lowercase() } else { t.def.label_open.to_lowercase() }),
-            Spot::Seat(_) => None,
+            Spot::Seat(_) | Spot::Button(_) => None,
         }
     }
 

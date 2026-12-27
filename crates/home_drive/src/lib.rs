@@ -17,10 +17,12 @@
 //! стоит, машина слушается `DriveInput`. Убрали `Driver` — машина сама встаёт
 //! на ручник.
 
+pub mod hitch;
 pub mod spec;
 
 use avian3d::prelude::*;
 use bevy::prelude::*;
+pub use hitch::{Coupled, Tow, Towed, WinchGaveUp};
 pub use spec::VehicleSpec;
 
 /// Слои столкновений. Биты — как у `home_walk::physics::Layer`:
@@ -41,7 +43,7 @@ pub const PLAYER: u32 = 16;
 impl Default for VehicleLayers {
     fn default() -> Self {
         Self {
-            body: CollisionLayers::from_bits(HOUSE, WORLD | HOUSE | LOOSE | PLAYER),
+            body: CollisionLayers::from_bits(HOUSE, WORLD | HOUSE | LOOSE),
             ground: LayerMask(WORLD),
         }
     }
@@ -111,7 +113,7 @@ pub struct HomeDrivePlugin;
 
 impl Plugin for HomeDrivePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(FixedUpdate, drive).add_systems(Update, (find_nodes, turn_nodes).chain());
+        app.add_message::<Coupled>().add_message::<WinchGaveUp>().add_systems(FixedUpdate, (hitch::winch, drive).chain()).add_systems(Update, (find_nodes, turn_nodes).chain());
     }
 }
 
@@ -173,25 +175,81 @@ fn toward(from: f32, to: f32, rate: f32, dt: f32) -> f32 {
 }
 
 /// Подвеска, мотор, тормоза и шины. Идёт с шагом физики.
-fn drive(time: Res<Time>, gravity: Res<Gravity>, rays: SpatialQuery, mut q: Query<(Entity, &RigidBody, &mut Vehicle, &DriveInput, Has<Driver>, Forces)>) {
+#[allow(clippy::type_complexity)]
+fn drive(
+    time: Res<Time>,
+    gravity: Res<Gravity>,
+    rays: SpatialQuery,
+    (towed, drivers): (Query<&Towed>, Query<(), With<Driver>>),
+    mut q: Query<(Entity, &RigidBody, &mut Vehicle, &DriveInput, Has<Driver>, Forces)>,
+) {
     let dt = time.delta_secs();
     if dt <= 0.0 {
         return;
     }
     let g = gravity.0;
+    // кого тянут и что сейчас делает тот, кто тянет
+    let leads: Vec<(Entity, hitch::Lead)> = towed
+        .iter()
+        .map(|t| t.by)
+        .filter_map(|e| {
+            let (_, body, v, input, driven, f) = q.get(e).ok()?;
+            let rolls = body.is_dynamic() && (driven || hitch::driven(e, &towed, &drivers));
+            Some((e, hitch::Lead { pos: f.position(), rot: Quat::from(f.rotation()), throttle: if rolls { v.throttle } else { 0.0 }, braking: if rolls { v.braking } else { 0.3 }, handbrake: !rolls || input.handbrake }))
+        })
+        .collect();
+    let winches: Vec<Entity> = towed.iter().filter(|t| !t.tight()).map(|t| t.by).collect();
+    let pulls: Vec<Entity> = towed.iter().filter(|t| t.tight()).map(|t| t.by).collect();
     for (me, body, mut v, input, driven, mut f) in &mut q {
         // припаркована намертво
         if !body.is_dynamic() {
             v.speed = 0.0;
             continue;
         }
-        let input = if driven { *input } else { DriveInput { handbrake: true, brake: 0.3, ..default() } };
+        let mut input = if driven { *input } else { DriveInput { handbrake: true, brake: 0.3, ..default() } };
         let s = v.spec.clone();
         let (pos, rot) = (f.position(), Quat::from(f.rotation()));
         let up = rot * Vec3::Y;
         let forward = rot * Vec3::X;
         let speed = f.linear_velocity().dot(forward);
         v.speed = speed;
+
+        // --- прицеплена: педали отдаёт передняя, колёса смотрят на крюк
+        let tow = towed.get(me).ok();
+        let mut follow = None;
+        if let Some(t) = tow {
+            let lead = leads.iter().find(|l| l.0 == t.by).map(|l| l.1);
+            input = default();
+            match (t.state, lead) {
+                (Tow::Tight, Some(l)) => {
+                    input.handbrake = l.handbrake;
+                    input.brake = l.braking;
+                    // мотор помогает, пока дома идут ровно: в повороте толкать нельзя
+                    let straight = forward.dot(l.rot * Vec3::X).max(0.0);
+                    input.gas = 0.6 * l.throttle * straight.powi(4);
+                }
+                // передняя стоит намертво
+                (Tow::Tight, None) => input.handbrake = true,
+                (Tow::Winch { .. }, _) => {}
+            }
+            follow = Some(match (t.state, lead) {
+                (Tow::Winch { .. }, Some(l)) => {
+                    let p = rot.inverse() * (l.pos + l.rot * t.hook - pos);
+                    p.z.atan2((p.x - s.steer_axle()).max(0.2))
+                }
+                // на сцепке передние колёса сами встают по ходу, как у тележки,
+                // и задний дом катится за крюком, а не упирается
+                _ => {
+                    let go = rot.inverse() * f.velocity_at_point(pos + rot * Vec3::X * s.steer_axle());
+                    if go.x.abs() > 0.3 { (go.z * go.x.signum()).atan2(go.x.abs()) } else { v.angle }
+                }
+            });
+        }
+        let pulling = pulls.contains(&me);
+        // пока лебёдка тянет, передний дом стоит как вкопанный
+        if winches.contains(&me) {
+            input = DriveInput { handbrake: true, brake: 1.0, ..default() };
+        }
 
         // --- педали
         let back = input.gas < 0.0 && speed < 0.6;
@@ -207,10 +265,19 @@ fn drive(time: Res<Time>, gravity: Res<Gravity>, rays: SpatialQuery, mut q: Quer
 
         // --- руль: чем быстрее едем, тем меньше угол, чтобы дом не ложился в поворот
         let base = s.wheelbase().max(0.5);
-        let calm = (base * s.steering.max_side_accel / (speed * speed).max(0.5)).atan();
-        let max = s.steering.max_angle.to_radians().min(calm);
-        let rate = s.steering.speed * s.steering.max_angle.to_radians();
-        v.angle = toward(v.angle, input.steer.clamp(-1.0, 1.0) * max, rate, dt).clamp(-max.max(v.angle.abs() - rate * dt), max.max(v.angle.abs() - rate * dt));
+        let side = s.steering.max_side_accel * if pulling { 0.7 } else { 1.0 };
+        let calm = (base * side / (speed * speed).max(0.5)).atan();
+        let max = match follow {
+            Some(_) => s.steering.max_angle.to_radians(),
+            None if pulling => s.steering.max_angle.to_radians().min(calm).min({
+                let (run, crawl) = hitch::TOW_STEER;
+                crawl + (run - crawl) * ((speed.abs() - 2.5) / 2.0).clamp(0.0, 1.0)
+            }),
+            None => s.steering.max_angle.to_radians().min(calm),
+        };
+        let rate = s.steering.speed * s.steering.max_angle.to_radians() * if follow.is_some() { 3.0 } else { 1.0 };
+        let turn = follow.unwrap_or(input.steer.clamp(-1.0, 1.0) * max).clamp(-max, max);
+        v.angle = toward(v.angle, turn, rate, dt).clamp(-max.max(v.angle.abs() - rate * dt), max.max(v.angle.abs() - rate * dt));
 
         // --- пружины
         let n = s.wheels.len() as f32;

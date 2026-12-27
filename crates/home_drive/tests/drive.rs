@@ -155,3 +155,174 @@ fn without_a_driver_it_stays_parked() {
     go(&mut a, e, DriveInput { gas: 1.0, ..default() }, 5.0);
     assert!(v(&a, e).speed.abs() < 0.05);
 }
+
+/// Два дома друг за другом: дышло заднего в трёх метрах от крюка переднего.
+fn caravan(a: &mut App, slope: f32, gap: f32, side: f32) -> (Entity, Entity) {
+    let front = car(a, slope);
+    let rear = car(a, slope);
+    let s = spec();
+    let (lo, hi) = s.ends();
+    let (hook, bar) = (Vec3::new(lo - 1.25, hitch::BALL, 0.0), Vec3::new(hi + 1.25, hitch::BALL, 0.0));
+    let r = Quat::from_rotation_z(slope.to_radians());
+    let back = Transform::from_translation(r * Vec3::new(lo - hi - 2.5 - gap, 0.1, side)).with_rotation(r);
+    let mut w = a.world_mut().entity_mut(rear);
+    w.insert((back, Position(back.translation), Rotation(back.rotation))).remove::<Driver>();
+    let ft = tf(a, front);
+    hitch::couple(&mut a.world_mut().commands(), (front, &ft, hook), (rear, &back, bar));
+    a.world_mut().flush();
+    (front, rear)
+}
+
+/// Угол между домами, градусы, и насколько разошлись крюк и дышло, м.
+fn bend(a: &App, front: Entity, rear: Entity) -> (f32, f32) {
+    let t = a.world().get::<Towed>(rear).expect("отцепился");
+    let (f, r) = (tf(a, front), tf(a, rear));
+    let angle = (f.rotation * Vec3::X).angle_between(r.rotation * Vec3::X).to_degrees();
+    (angle, f.transform_point(t.hook).distance(r.transform_point(t.bar)))
+}
+
+#[test]
+fn winch_pulls_the_rear_home_in_and_snaps() {
+    let mut a = app();
+    ground(&mut a, 0.0);
+    let (f, r) = caravan(&mut a, 0.0, 5.0, 1.2);
+    go(&mut a, f, DriveInput { handbrake: true, ..default() }, 12.0);
+    assert!(a.world().get::<Towed>(r).unwrap().tight(), "{:?}", a.world().get::<Towed>(r));
+    assert!(tf(&a, f).translation.length() < 0.3, "передний уехал: {:?}", tf(&a, f).translation);
+    let (angle, gap) = bend(&a, f, r);
+    println!("сцепка: угол {angle:.1}°, зазор {gap:.3} м");
+    assert!(gap < 0.03 && angle < 25.0);
+}
+
+#[test]
+fn caravan_drives_turns_and_stops_as_one() {
+    let mut a = app();
+    ground(&mut a, 0.0);
+    let (f, r) = caravan(&mut a, 0.0, 0.3, 0.0);
+    go(&mut a, f, DriveInput { handbrake: true, ..default() }, 3.0);
+    let mut worst = (0.0f32, 0.0f32);
+    let mut run = |a: &mut App, input: DriveInput, secs: f32| {
+        for _ in 0..(secs * 4.0) as usize {
+            go(a, f, input, 0.25);
+            let (b, g) = bend(a, f, r);
+            worst = (worst.0.max(b), worst.1.max(g));
+            assert!(upright(a, f) > 0.9 && upright(a, r) > 0.9, "лёг");
+        }
+        worst
+    };
+    run(&mut a, DriveInput { gas: 1.0, ..default() }, 12.0);
+    let straight = v(&a, f).speed;
+    let left = run(&mut a, DriveInput { gas: 0.6, steer: 1.0, ..default() }, 15.0);
+    let w = run(&mut a, DriveInput { gas: 0.7, steer: -1.0, ..default() }, 15.0);
+    println!("караван: {:.0} км/ч, угол до {:.0}°, зазор до {:.3} м, {left:?}", straight * 3.6, w.0, w.1);
+    assert!(straight > 5.0 && w.0 < 15.0 && w.1 < 0.05);
+    assert!((v(&a, f).speed - v(&a, r).speed).abs() < 3.0);
+    go(&mut a, f, DriveInput { brake: 1.0, ..default() }, 8.0);
+    assert!(v(&a, f).speed.abs() < 0.2 && v(&a, r).speed.abs() < 0.2, "{} {}", v(&a, f).speed, v(&a, r).speed);
+}
+
+#[test]
+fn caravan_climbs_and_holds_on_a_slope() {
+    let mut a = app();
+    ground(&mut a, 6.0);
+    let (f, r) = caravan(&mut a, 6.0, 0.3, 0.0);
+    go(&mut a, f, DriveInput { handbrake: true, ..default() }, 3.0);
+    let from = tf(&a, f).translation;
+    go(&mut a, f, DriveInput { handbrake: true, ..default() }, 10.0);
+    assert!(from.distance(tf(&a, f).translation) < 0.3, "сполз на {:.2}", from.distance(tf(&a, f).translation));
+    go(&mut a, f, DriveInput { gas: 1.0, ..default() }, 10.0);
+    println!("в горку 6°: {:.1} км/ч", v(&a, f).speed * 3.6);
+    assert!(v(&a, f).speed > 2.0 && bend(&a, f, r).1 < 0.1);
+}
+
+#[test]
+fn uncoupled_homes_go_their_own_ways() {
+    let mut a = app();
+    ground(&mut a, 0.0);
+    let (f, r) = caravan(&mut a, 0.0, 0.3, 0.0);
+    go(&mut a, f, DriveInput { handbrake: true, ..default() }, 3.0);
+    go(&mut a, f, DriveInput { gas: 1.0, ..default() }, 4.0);
+    let t = *a.world().get::<Towed>(r).unwrap();
+    hitch::uncouple(&mut a.world_mut().commands(), r, &t);
+    a.world_mut().flush();
+    go(&mut a, f, DriveInput { gas: 1.0, ..default() }, 6.0);
+    assert!(v(&a, f).speed > 4.0 && v(&a, r).speed.abs() < 0.2, "{} {}", v(&a, f).speed, v(&a, r).speed);
+}
+
+#[test]
+fn caravan_turns_tight_when_slow_and_brakes_in_a_turn() {
+    let mut a = app();
+    ground(&mut a, 0.0);
+    let (f, r) = caravan(&mut a, 0.0, 0.3, 0.0);
+    go(&mut a, f, DriveInput { handbrake: true, ..default() }, 3.0);
+    let start = tf(&a, f).translation;
+    let (mut far, mut most) = (0.0f32, 0.0f32);
+    for _ in 0..100 {
+        let gas = if v(&a, f).speed < 3.0 { 0.6 } else { 0.0 };
+        go(&mut a, f, DriveInput { gas, steer: 1.0, ..default() }, 0.25);
+        far = far.max(start.distance(tf(&a, f).translation));
+        most = most.max(bend(&a, f, r).0);
+    }
+    println!("разворот каравана: {far:.1} м, угол до {most:.0}°");
+    assert!(far < 32.0 && far > 8.0 && most > 15.0 && most < 75.0);
+    // разгон по прямой и тормоз в пол с вывернутым рулём
+    go(&mut a, f, DriveInput { gas: 1.0, ..default() }, 9.0);
+    go(&mut a, f, DriveInput { gas: 1.0, steer: 1.0, ..default() }, 1.5);
+    let mut most = 0.0f32;
+    for _ in 0..24 {
+        go(&mut a, f, DriveInput { brake: 1.0, steer: 1.0, ..default() }, 0.25);
+        most = most.max(bend(&a, f, r).0);
+        assert!(upright(&a, f) > 0.9 && upright(&a, r) > 0.9);
+    }
+    println!("тормоз в повороте: угол до {most:.0}°");
+    assert!(most < 40.0 && v(&a, f).speed.abs() < 0.3);
+}
+
+#[test]
+fn three_homes_in_a_row() {
+    let mut a = app();
+    ground(&mut a, 0.0);
+    let (f, r) = caravan(&mut a, 0.0, 0.3, 0.0);
+    let last = car(&mut a, 0.0);
+    let (lo, hi) = spec().ends();
+    let (hook, bar) = (Vec3::new(lo - 1.25, hitch::BALL, 0.0), Vec3::new(hi + 1.25, hitch::BALL, 0.0));
+    let rt = tf(&a, r);
+    let back = Transform::from_translation(rt.translation + Vec3::X * (lo - hi - 2.8));
+    let mut w = a.world_mut().entity_mut(last);
+    w.insert((back, Position(back.translation), Rotation(back.rotation))).remove::<Driver>();
+    hitch::couple(&mut a.world_mut().commands(), (r, &rt, hook), (last, &back, bar));
+    a.world_mut().flush();
+    go(&mut a, f, DriveInput { handbrake: true, ..default() }, 5.0);
+    go(&mut a, f, DriveInput { gas: 1.0, ..default() }, 10.0);
+    let fast = v(&a, f).speed;
+    go(&mut a, f, DriveInput { gas: 0.7, steer: 0.8, ..default() }, 10.0);
+    let bends = (bend(&a, f, r), bend(&a, r, last));
+    println!("три дома: {:.0} км/ч, {bends:?}", fast * 3.6);
+    assert!(fast > 5.0 && bends.0.0 < 20.0 && bends.1.0 < 20.0 && bends.1.1 < 0.05);
+}
+
+/// Дома сцепили на стоянке, поехали, встали намертво и снова поехали.
+#[test]
+fn caravan_survives_being_frozen() {
+    let mut a = app();
+    ground(&mut a, 0.0);
+    let (f, r) = caravan(&mut a, 0.0, 0.05, 0.0);
+    for round in 0..3 {
+        for e in [f, r] {
+            a.world_mut().entity_mut(e).insert(RigidBody::Static);
+        }
+        go(&mut a, f, default(), 0.5);
+        for e in [f, r] {
+            a.world_mut().entity_mut(e).insert(RigidBody::Dynamic).remove::<hitch::Resting>();
+        }
+        let from = tf(&a, r).translation.x;
+        go(&mut a, f, DriveInput { gas: 1.0, ..default() }, 5.0);
+        assert!(tf(&a, r).translation.x > from + 5.0, "круг {round}: задний не поехал");
+        assert!(bend(&a, f, r).1 < 0.05);
+        go(&mut a, f, DriveInput { brake: 1.0, ..default() }, 5.0);
+        for e in [f, r] {
+            a.world_mut().entity_mut(e).insert(hitch::Resting);
+        }
+        go(&mut a, f, DriveInput { brake: 1.0, handbrake: true, ..default() }, 0.2);
+    }
+}
