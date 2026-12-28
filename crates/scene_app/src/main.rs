@@ -3,6 +3,7 @@
 //! `cargo run --release -- assets/scenarios/camper_workday.ron`
 //! Пробел — пауза, R — заново.
 
+mod guard;
 mod actions;
 mod alive;
 mod camcorder;
@@ -59,11 +60,13 @@ struct Args {
     clip_width: u32,
     /// Готовые реплики Claude для ролика: `--lines файл.txt`.
     lines: Option<String>,
+    /// Лёгкая картинка для слабого компьютера: `--safe`.
+    safe: bool,
 }
 
 fn parse_args() -> Args {
     let mut a = Args { scenario: None, play: None, walk: None, player: None, vertical: false, mcp_port: Some(8765), script: None, edit: None,
-        voice: std::env::var("SCENE_VOICE").ok(), mic: std::env::var("SCENE_MIC").ok(), speakers: false, clip_width: 1080, lines: None };
+        voice: std::env::var("SCENE_VOICE").ok(), mic: std::env::var("SCENE_MIC").ok(), speakers: false, clip_width: 1080, lines: None, safe: false };
     if let Some(p) = std::env::var("SCENE_MCP_PORT").ok().and_then(|p| p.parse().ok()) {
         a.mcp_port = Some(p);
     }
@@ -91,6 +94,7 @@ fn parse_args() -> Args {
             "--speakers" => a.speakers = true,
             "--clip" => a.clip_width = it.next().and_then(|p| p.parse().ok()).unwrap_or(1080),
             "--lines" => a.lines = it.next(),
+            "--safe" => a.safe = true,
             _ => a.scenario = Some(x),
         }
     }
@@ -130,7 +134,7 @@ fn main() {
         match scene_core::SceneDef::load(&scene_core::set::scene_path(std::path::Path::new(&assets), "dusk")) {
             Ok(def) => {
                 let phone = walk_phone::options(&assets, args.voice, mic, args.speakers, args.clip_width, args.lines);
-                return walk::run(assets, def, start, phone, args.mcp_port, show);
+                return walk::run(assets, def, start, phone, args.mcp_port, show, args.safe);
             }
             Err(e) => {
                 eprintln!("ошибка сцены: {e}");

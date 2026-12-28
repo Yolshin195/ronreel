@@ -19,7 +19,11 @@ const CAMP: Vec3 = Vec3::new(25.0, -43.66, -196.0);
 const FONT: &str = "fonts/DejaVuSans.ttf";
 
 /// Окно прогулки. Размер — `WALK_SIZE=1280x720`.
-pub fn run(assets: String, def: SceneDef, start: Option<String>, phone: phone::Options, port: Option<u16>, show: Option<crate::stage::Show>) {
+pub fn run(assets: String, def: SceneDef, start: Option<String>, phone: phone::Options, port: Option<u16>, show: Option<crate::stage::Show>, safe: bool) {
+    let mut def = def;
+    if safe {
+        crate::guard::plain(&mut def);
+    }
     let size = std::env::var("WALK_SIZE").ok().and_then(|s| {
         let (w, h) = s.split_once('x')?;
         Some((w.parse().ok()?, h.parse().ok()?))
@@ -27,7 +31,8 @@ pub fn run(assets: String, def: SceneDef, start: Option<String>, phone: phone::O
     // кадры без человека снимаем ровно в заданный размер
     let test = std::env::var("WALK_TOUR").is_ok();
     let mut resolution = bevy::window::WindowResolution::from(size.unwrap_or((1280u32, 720u32)));
-    if test {
+    // лёгкий режим рисует точка в точку, а не вчетверо больше для Retina
+    if test || safe {
         resolution = resolution.with_scale_factor_override(1.0);
     }
     let world = def.world.clone().unwrap_or_else(|| "dusk".into());
@@ -53,15 +58,22 @@ pub fn run(assets: String, def: SceneDef, start: Option<String>, phone: phone::O
         companion::CompanionPlugin,
         // стоянка у западного края карты: въездом к дороге
         camp_lot::CampLotPlugin { at: Transform::from_translation(CAMP).with_rotation(Quat::from_rotation_y(std::f32::consts::PI)) },
-        // дальняя деревня: просёлок уходит с кольца на запад
-        village::VillagePlugin { file: format!("worlds/{world}/dusk.village.ron") },
-        // сказочный лес с улочкой: луг к востоку от кольца, весь из кода
-        fairy::FairyPlugin,
     ))
     .add_plugins(crate::walk_phone::WalkPhonePlugin(phone))
     .add_plugins(crate::valley::ValleyMcp { port })
     .add_plugins(crate::stage::StagePlugin(std::sync::Mutex::new(show)))
     .add_systems(Startup, light_and_camera);
+    if !safe {
+        app.add_plugins((
+            // дальняя деревня: просёлок уходит с кольца на запад
+            village::VillagePlugin { file: format!("worlds/{world}/dusk.village.ron") },
+            // сказочный лес с улочкой: луг к востоку от кольца, весь из кода
+            fairy::FairyPlugin,
+        ));
+    }
+    if !test || safe {
+        app.add_plugins(crate::guard::GuardPlugin { safe });
+    }
     if !test {
         app.add_plugins(hud::HudPlugin { font: FONT.into() });
     }
