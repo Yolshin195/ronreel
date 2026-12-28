@@ -157,8 +157,23 @@ impl Plugin for DuskWorldPlugin {
     }
 }
 
+/// Вместо всего мира — кусок: квадраты не дальше `radius` от `at` и горизонт.
+/// Попутчиков нет: дорога обрывается. Положить до загрузки мира.
+#[derive(Resource, Clone, Copy)]
+pub struct Piecewise {
+    pub at: Vec3,
+    pub radius: f32,
+}
+
+impl Piecewise {
+    pub fn holds(&self, (i, j): (i32, i32)) -> bool {
+        let mid = Vec2::new((i as f32 + 0.5) * 64.0, -(j as f32 + 0.5) * 64.0);
+        mid.distance(self.at.xz()) < self.radius
+    }
+}
+
 /// Мир прочитан — просим его квадраты.
-fn request_chunks(mut loading: Option<ResMut<Loading>>, worlds: Res<Assets<WorldDef>>, server: Res<AssetServer>) {
+fn request_chunks(mut loading: Option<ResMut<Loading>>, worlds: Res<Assets<WorldDef>>, only: Option<Res<Piecewise>>, server: Res<AssetServer>) {
     let Some(l) = loading.as_mut() else { return };
     if !l.chunks.is_empty() {
         return;
@@ -168,6 +183,7 @@ fn request_chunks(mut loading: Option<ResMut<Loading>>, worlds: Res<Assets<World
     let list: Vec<_> = w
         .chunks
         .iter()
+        .filter(|c| only.as_ref().is_none_or(|o| o.holds(**c)))
         .map(|&(i, j)| (Some(Chunk(i, j)), server.load(format!("{dir}/{i}_{j}.chunk.ron")), Some(server.load(format!("{dir}/{i}_{j}.glb")))))
         .chain([(None, server.load(format!("{dir}/far.chunk.ron")), None)])
         .collect();
@@ -214,7 +230,7 @@ fn build(
     mut materials: ResMut<Assets<DuskMaterial>>,
     mut skies: ResMut<Assets<SkyMaterial>>,
     mut parts: ResMut<Assets<ParticleMaterial>>,
-    mut ready: ResMut<WorldReady>,
+    (mut ready, only): (ResMut<WorldReady>, Option<Res<Piecewise>>),
 ) {
     let Some(mut l) = loading else { return };
     if l.settle > 0 {
@@ -346,7 +362,7 @@ fn build(
         }
     }
     let ring = road::Road::new(&world.road).with_lane(&world.lane);
-    for (name, at, speed) in &world.traffic {
+    for (name, at, speed) in world.traffic.iter().filter(|_| only.is_none()) {
         let Some(mesh) = lib.get(name) else { continue };
         road::spawn(&mut commands, mesh.clone(), mat.clone(), at * ring.length, *speed);
     }

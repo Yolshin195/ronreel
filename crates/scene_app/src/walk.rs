@@ -9,9 +9,10 @@ use dusk_walk::DuskWalkPlugin;
 use dusk_world::DuskWorldPlugin;
 use home_walk::walk::Eyes;
 use home_walk::{hud, CampSource, HomePhysicsPlugin, HomePlugin, PlayerPlugin, WalkPlugin};
-use scene_core::set::Light;
+use scene_core::set::Light as Lamp;
 use scene_core::SceneDef;
 
+use crate::guard::Light;
 use crate::scene::{srgb, v3};
 
 /// Середина стоянки, чуть выше земли карты (`CAMP` в `tools/world/layout.py`).
@@ -19,11 +20,10 @@ const CAMP: Vec3 = Vec3::new(25.0, -43.66, -196.0);
 const FONT: &str = "fonts/DejaVuSans.ttf";
 
 /// Окно прогулки. Размер — `WALK_SIZE=1280x720`.
-pub fn run(assets: String, def: SceneDef, start: Option<String>, phone: phone::Options, port: Option<u16>, show: Option<crate::stage::Show>, safe: bool) {
+pub fn run(assets: String, def: SceneDef, start: Option<String>, phone: phone::Options, port: Option<u16>, show: Option<crate::stage::Show>, light: Light) {
     let mut def = def;
-    if safe {
-        crate::guard::plain(&mut def);
-    }
+    light.plain(&mut def);
+    let safe = light != Light::Full;
     let size = std::env::var("WALK_SIZE").ok().and_then(|s| {
         let (w, h) = s.split_once('x')?;
         Some((w.parse().ok()?, h.parse().ok()?))
@@ -72,7 +72,7 @@ pub fn run(assets: String, def: SceneDef, start: Option<String>, phone: phone::O
         ));
     }
     if !test || safe {
-        app.add_plugins(crate::guard::GuardPlugin { safe });
+        app.add_plugins(crate::guard::GuardPlugin { light });
     }
     if !test {
         app.add_plugins(hud::HudPlugin { font: FONT.into() });
@@ -87,7 +87,7 @@ pub struct Def(pub SceneDef);
 
 fn light_and_camera(mut commands: Commands, def: Res<Def>) {
     for l in &def.0.lights {
-        if let Light::Directional { illuminance, from, to, shadows, color, .. } = l {
+        if let Lamp::Directional { illuminance, from, to, shadows, color, .. } = l {
             commands.spawn((
                 crate::look::sun(*illuminance, color.rgb(), *shadows),
                 Transform::from_translation(v3(*from)).looking_at(v3(*to), Vec3::Y),
